@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/ui/query-error";
 import { useBranch } from "@/hooks/use-branch";
 import { useCustomer, useDeleteCustomer } from "@/hooks/use-customers";
+import { useIssueGiftCard } from "@/hooks/use-gift-cards";
 import { ApiError } from "@/lib/api";
 
 export default function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -27,7 +28,9 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
   const { data: customer, isLoading, isError, error, refetch, isFetching } = useCustomer(branchId, id);
   const router = useRouter();
   const deleteCustomer = useDeleteCustomer(branchId);
+  const issueGiftCard = useIssueGiftCard(branchId);
   const [isEditing, setIsEditing] = useState(false);
+  const [giftAmount, setGiftAmount] = useState("");
 
   if (isError) {
     return <QueryError error={error} what={t("this customer")} onRetry={() => void refetch()} retrying={isFetching} />;
@@ -35,6 +38,26 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
   if (isLoading || !customer) {
     return <Skeleton className="h-96 rounded-2xl" />;
   }
+
+  const onIssueGiftCard = () => {
+    const amount = Number(giftAmount);
+    if (!(amount > 0)) {
+      toast.error(t("Enter a valid amount"));
+      return;
+    }
+    issueGiftCard.mutate(
+      { initialValue: amount, customerId: customer.id },
+      {
+        onSuccess: (gc) => {
+          toast.success(t("Gift card {code} created ({amount})", { code: gc.code, amount: fmt.currency(Number(gc.initialValue)) }));
+          setGiftAmount("");
+          void refetch();
+        },
+        onError: (err) =>
+          toast.error(err instanceof ApiError ? err.message : t("Could not issue gift card")),
+      },
+    );
+  };
 
   const onDelete = () => {
     if (!confirm(t("Delete {value}? This cannot be undone.", { value: customer.name ?? t("this customer") }))) return;
@@ -133,9 +156,24 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
       <RewardsCard branchId={branchId} customerId={customer.id} />
       <AddressesCard branchId={branchId} customerId={customer.id} addresses={customer.addresses ?? []} />
 
-      {customer.giftCards.length > 0 && (
-        <Card className="flex flex-col gap-3 p-5">
+      <Card className="flex flex-col gap-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[18px] font-medium text-foreground">{t("Gift cards")}</h2>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min="1"
+              value={giftAmount}
+              onChange={(e) => setGiftAmount(e.target.value)}
+              placeholder={t("Amount")}
+              className="h-8 w-28 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring"
+            />
+            <Button size="sm" disabled={issueGiftCard.isPending} onClick={onIssueGiftCard}>
+              {t("Issue gift card")}
+            </Button>
+          </div>
+        </div>
+        {customer.giftCards.length > 0 ? (
           <div className="flex flex-col divide-y divide-border">
             {customer.giftCards.map((gc) => (
               <div key={gc.id} className="flex items-center justify-between py-2 text-sm">
@@ -146,8 +184,10 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
               </div>
             ))}
           </div>
-        </Card>
-      )}
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("No gift cards yet. Issue one above.")}</p>
+        )}
+      </Card>
 
       <Card className="flex flex-col gap-3 p-5">
         <h2 className="text-[18px] font-medium text-foreground">{t("Order history")}</h2>
