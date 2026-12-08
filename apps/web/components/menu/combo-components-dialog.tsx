@@ -96,7 +96,12 @@ function ComboRowsEditor({
               onValueChange={(v) => v && updateRow(index, { componentItemId: v })}
             >
               <SelectTrigger className="flex-1">
-                <SelectValue />
+                <SelectValue>
+                  {(value) => {
+                    const found = candidates.find((c) => c.id === value);
+                    return found ? `${found.name} (${fmt.currency(found.price)})` : value;
+                  }}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {candidates.map((c) => (
