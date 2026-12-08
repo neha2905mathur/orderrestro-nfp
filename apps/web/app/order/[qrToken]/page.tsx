@@ -2,7 +2,7 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import { BellRing, CheckCircle2, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
@@ -398,7 +398,8 @@ export default function PublicMenuPage({
         <div className="absolute right-4 top-4">
           <LanguageSwitcher compact />
         </div>
-        <UtensilsCrossed className="h-8 w-8 text-primary" />
+        {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         {isLoading ? (
           <Skeleton className="h-7 w-40" />
         ) : (
@@ -437,7 +438,7 @@ export default function PublicMenuPage({
 
   return (
     <div lang={LOCALE_TAGS[locale]} className="relative min-h-screen bg-background pb-24">
-      <header className="border-b border-border px-5 py-6 text-center">
+      <header className="border-b border-border bg-gradient-to-b from-primary/10 to-transparent px-5 pb-6 pt-8 text-center">
         <div className="absolute right-4 top-4">
           <LanguageSwitcher compact />
         </div>
@@ -445,13 +446,32 @@ export default function PublicMenuPage({
           <Skeleton className="mx-auto h-7 w-40" />
         ) : (
           <>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+            <img src="/logo.jpg" alt="Neha Food Point" className="mx-auto h-16 w-16 rounded-2xl object-cover shadow-md" />
+            <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
               {data?.branchName}
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">{data?.tableName}</p>
+            <p className="mt-2 inline-flex items-center rounded-full bg-primary/10 px-3 py-0.5 text-xs font-medium text-primary">{data?.tableName}</p>
           </>
         )}
       </header>
+
+      {!isLoading && (data?.categories.length ?? 0) > 1 && (
+        <nav aria-label={t("order.categories")} className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur">
+          <div className="mx-auto flex max-w-lg gap-2 overflow-x-auto">
+            {data?.categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => document.getElementById(`cat-${c.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
 
       <main className="mx-auto max-w-lg px-5 py-6">
         {isLoading ? (
@@ -463,29 +483,32 @@ export default function PublicMenuPage({
         ) : (
           <div className="flex flex-col gap-8">
             {data?.categories.map((category) => (
-              <section key={category.id} className="flex flex-col gap-3">
-                <h2 className="text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
+              <section key={category.id} id={`cat-${category.id}`} className="flex scroll-mt-20 flex-col gap-3">
+                <h2 className="text-[13px] font-semibold uppercase tracking-wider text-primary">
                   {category.name}
                 </h2>
-                <div className="flex flex-col divide-y divide-border">
+                <div className="flex flex-col gap-2.5">
                   {category.items.map((item) => {
                     const quantity = quantityOfItem(item.id);
                     return (
-                      <div key={item.id} className="flex items-start justify-between gap-4 py-3">
-                        <div className="flex items-start gap-2">
-                          <Leaf
-                            className={`mt-1 h-3.5 w-3.5 shrink-0 ${item.isVeg ? "text-success" : "text-destructive"}`}
-                          />
-                          <div>
-                            <p className="text-sm font-medium text-foreground">{item.name}</p>
+                      <div key={item.id} className="flex items-start justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            title={item.isVeg ? t("order.veg") : t("order.nonVeg")}
+                            className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border-2 ${item.isVeg ? "border-green-600" : "border-red-700"}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${item.isVeg ? "bg-green-600" : "bg-red-700"}`} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-semibold leading-snug text-foreground">{item.name}</p>
                             <PauseBadge label={pauseLabels.get(item.id)} />
                             <AllergenSummary information={item.allergenInformation} compact />
                             {item.description && (
-                              <p className="mt-0.5 text-xs text-muted-foreground">
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                 {item.description}
                               </p>
                             )}
-                            <span className="mt-1 block text-sm font-medium tabular-nums text-foreground">
+                            <span className="mt-1.5 block text-[15px] font-bold tabular-nums text-foreground">
                               {formatPrice(displayPrice(item))}
                             </span>
                           </div>
@@ -495,7 +518,7 @@ export default function PublicMenuPage({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="h-7 w-7"
+                              className="h-8 w-8 rounded-full"
                               aria-label={t("order.decrease", { name: item.name })}
                               onClick={() => removeOne(item.id)}
                             >
@@ -505,7 +528,7 @@ export default function PublicMenuPage({
                             <Button
                               variant="outline"
                               size="icon"
-                              className="h-7 w-7"
+                              className="h-8 w-8 rounded-full"
                               aria-label={t("order.increase", { name: item.name })}
                               onClick={() => handleAdd(item)}
                               disabled={pauseLabels.has(item.id)}
@@ -515,9 +538,8 @@ export default function PublicMenuPage({
                           </div>
                         ) : (
                           <Button
-                            variant="outline"
                             size="sm"
-                            className="shrink-0"
+                            className="h-9 shrink-0 rounded-full px-4"
                             aria-label={`${t("order.add")} ${item.name}`}
                             onClick={() => handleAdd(item)}
                             disabled={pauseLabels.has(item.id)}
