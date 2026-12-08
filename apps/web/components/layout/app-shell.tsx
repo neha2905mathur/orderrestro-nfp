@@ -10,12 +10,9 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { useBranch } from "@/hooks/use-branch";
 import { useDisplaySettings } from "@/hooks/use-settings";
 import { StaffCurrencyContext } from "@/hooks/use-staff-format";
-import { cn } from "@/lib/utils";
 import { BrandFooter } from "./brand-footer";
-import { BranchSwitcher } from "./branch-switcher";
 import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
-import { DemoBanner } from "@/components/demo/demo-banner";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { SidebarNav } from "./sidebar-nav";
 import { UserMenu } from "./user-menu";
@@ -51,7 +48,7 @@ function RestaurantBrand() {
     <>
       <Logo />
       <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-        {restaurant?.name ?? "OrderRestro"}
+        {restaurant?.name ?? "Anshul Software System"}
       </span>
     </>
   );
@@ -83,7 +80,6 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <DemoBanner />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
@@ -102,11 +98,6 @@ export function AppShell({
           <div className={`flex h-16 items-center gap-2 ${expanded ? "px-5" : "justify-center px-2"}`}>
             {expanded ? <RestaurantBrand /> : <Logo />}
           </div>
-          {/* Keep the switcher mounted when collapsed: unmounting its trigger
-              while a portalled branch menu has focus loses that focus too. */}
-          <div className={cn("px-3 pb-3", !expanded && "hidden")}>
-            <BranchSwitcher />
-          </div>
           <div className="flex-1 overflow-y-auto py-2">
             <SidebarNav user={user} collapsed={!expanded} />
           </div>
@@ -120,9 +111,6 @@ export function AppShell({
           <SheetTitle className="sr-only">{translate("Navigation")}</SheetTitle>
           <div className="flex h-16 items-center gap-2 px-5">
             <RestaurantBrand />
-          </div>
-          <div className="px-3 pb-3">
-            <BranchSwitcher />
           </div>
           <div className="flex-1 overflow-y-auto py-2">
             <SidebarNav user={user} onNavigate={() => setMobileOpen(false)} />
@@ -153,7 +141,7 @@ export function AppShell({
               {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
             </button>
             {/* The restaurant's name stays in view whether the sidebar is open or collapsed. */}
-            <span className="truncate text-sm font-semibold text-foreground">{shellDisplay?.restaurant?.name ?? "OrderRestro"}</span>
+            <span className="truncate text-sm font-semibold text-foreground">{shellDisplay?.restaurant?.name ?? "Anshul Software System"}</span>
           </div>
           <div className="flex items-center gap-1">
             <LanguageSwitcher compact />

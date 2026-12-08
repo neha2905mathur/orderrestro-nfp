@@ -1,93 +1,58 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/context";
-import { LayoutGrid, Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { CreateTablesDialog, ManageTablesDialog } from "@/components/tables/bulk-tables-dialogs";
+import { Pencil, Plus } from "lucide-react";
+import { useState } from "react";
 import { GuestCodesPanel } from "@/components/tables/guest-codes-panel";
-import { LayoutsBar } from "@/components/tables/layouts-bar";
-import { AddFloorDialog } from "@/components/tables/add-floor-dialog";
-import { EditableTableTile } from "@/components/tables/editable-table-tile";
-import { RenameFloorDialog } from "@/components/tables/rename-floor-dialog";
 import { TableEditorDialog } from "@/components/tables/table-editor-dialog";
 import { TableTile } from "@/components/tables/table-tile";
-import { WaitlistPanel } from "@/components/tables/waitlist-panel";
+import { TableRequestsBar } from "@/components/tables/table-requests-bar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { BranchNotice } from "@/components/layout/branch-notice";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ResponsiveTabs } from "@/components/ui/nav-picker";
-import { TableRequestsBar } from "@/components/tables/table-requests-bar";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
-import { useFloors, type RestaurantTable } from "@/hooks/use-tables";
+import { useCreateFloor, useFloors, type RestaurantTable } from "@/hooks/use-tables";
 
+// Small-restaurant layout: no floors, no drag plan. One hidden floor ("Main")
+// holds every table; the page is a plain grid. Staff tap a table for status,
+// QR and billing; managers toggle "Edit tables" to add, rename or delete.
 export default function TablesPage() {
   const { t: translate } = useI18n();
   const { branchId } = useBranch();
   const { data: me } = useCurrentUser();
-  // tables.view is read-only (status updates stay available); layout edits need tables.manage.
   const canManage = hasPermission(me?.user, "tables.manage");
-  const [wantEdit, setWantEdit] = useState(false);
-  const floorsQuery = useFloors(branchId, wantEdit && canManage);
+  const floorsQuery = useFloors(branchId, true);
   const { data: floors } = floorsQuery;
   const { isLoading: branchLoading } = useBranch();
   const isLoading = floorsQuery.isLoading || branchLoading;
-  const [activeFloorId, setActiveFloorId] = useState<string | undefined>(undefined);
-  const [editModeRequested, setEditModeRaw] = useState(false);
-  const setEditMode = (f: (v: boolean) => boolean) => { setEditModeRaw((v) => { const n = f(v); setWantEdit(n); return n; }); };
-  const editMode = canManage && editModeRequested;
+  const createFloor = useCreateFloor(branchId);
+
+  const [editMode, setEditMode] = useState(false);
   const [editorTable, setEditorTable] = useState<RestaurantTable | null>(null);
+  const [editorFloorId, setEditorFloorId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  // Forces a fresh mount of TableEditorDialog every time it's opened, so its
-  // internal form state (number, bulk-mode toggle, etc.) never carries over
-  // stale values from a previous open.
   const [editorKey, setEditorKey] = useState(0);
 
-  // On phones the floor plan is shrunk to fit the screen instead of scrolling
-  // sideways (view mode only — dragging needs real pixel coordinates).
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [availableWidth, setAvailableWidth] = useState(0);
-  useEffect(() => {
-    const el = cardRef.current;
-    if (!el) return;
-    const measure = () => {
-      const cs = getComputedStyle(el);
-      setAvailableWidth(el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [isLoading, floors?.length]);
-
-  const activeFloor = floors?.find((f) => f.id === (activeFloorId ?? floors[0]?.id));
+  const floor = floors?.[0];
   const allTables = floors?.flatMap((f) => f.tables) ?? [];
-  const availableTables = allTables.filter((t) => t.status === "AVAILABLE");
 
-  const canvasWidth = activeFloor
-    ? Math.max(600, ...activeFloor.tables.map((t) => t.posX + t.width + 40))
-    : 600;
-  const canvasHeight = activeFloor
-    ? Math.max(320, ...activeFloor.tables.map((t) => t.posY + t.height + 40))
-    : 320;
-
-  const contentWidth = activeFloor
-    ? Math.max(1, ...activeFloor.tables.map((t) => t.posX + t.width + 16))
-    : canvasWidth;
-  const fitScale =
-    !editMode && availableWidth > 0 && availableWidth < contentWidth ? availableWidth / contentWidth : 1;
-
-  const openAddTable = () => {
-    setEditorTable(null);
+  const openEditor = (table: RestaurantTable | null, floorId: string) => {
+    setEditorTable(table);
+    setEditorFloorId(floorId);
     setEditorOpen(true);
     setEditorKey((k) => k + 1);
   };
-  const openEditTable = (table: RestaurantTable) => {
-    setEditorTable(table);
-    setEditorOpen(true);
-    setEditorKey((k) => k + 1);
+
+  const openAddTable = async () => {
+    if (floor) {
+      openEditor(null, floor.id);
+      return;
+    }
+    const created = (await createFloor.mutateAsync("Main")) as { id?: string };
+    if (created?.id) openEditor(null, created.id);
   };
 
   return (
@@ -98,20 +63,28 @@ export default function TablesPage() {
           <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{translate("Tables")}</h1>
           <p className="text-sm text-muted-foreground">
             {editMode
-              ? translate("Drag tables to match your floor — changes save automatically")
-              : translate("Live floor status — tap a table to update it")}
+              ? translate("Tap a table to edit it, or add a new one")
+              : translate("Live table status — tap a table to open it, see its QR or bill it")}
           </p>
         </div>
-        {canManage && floors && floors.length > 0 && (
-          <Button variant={editMode ? "default" : "outline"} size="sm" className="h-11 w-full sm:h-8 sm:w-auto" onClick={() => setEditMode((v) => !v)}>
-            <LayoutGrid className="h-4 w-4" />
-            {editMode ? translate("Done editing") : translate("Edit floor plan")}
-          </Button>
+        {canManage && (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => void openAddTable()} disabled={createFloor.isPending}>
+              <Plus className="h-4 w-4" />
+              {translate("Add table")}
+            </Button>
+            {allTables.length > 0 && (
+              <Button variant={editMode ? "default" : "outline"} size="sm" className="h-11 sm:h-8" onClick={() => setEditMode((v) => !v)}>
+                <Pencil className="h-4 w-4" />
+                {editMode ? translate("Done editing") : translate("Edit tables")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
       {isLoading ? (
-        <Skeleton className="h-96 rounded-2xl" />
+        <Skeleton className="h-64 rounded-2xl" />
       ) : floorsQuery.isError && !floors ? (
         <QueryError
           error={floorsQuery.error}
@@ -121,84 +94,54 @@ export default function TablesPage() {
         />
       ) : !branchId ? (
         <BranchNotice />
-      ) : floors && floors.length > 0 ? (
+      ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_320px]">
           <div className="flex flex-col gap-4">
-            <div className="flex min-w-0 flex-wrap items-center gap-2 [&_button]:max-sm:min-h-10">
-              {(floors.length > 1 || editMode) && (
-                <ResponsiveTabs
-                  className="max-lg:w-full"
-                  label={translate("Floor")}
-                  value={activeFloorId ?? floors[0].id}
-                  onChange={setActiveFloorId}
-                  items={floors.map((f) => ({ id: f.id, label: f.name }))}
-                />
-              )}
-              {editMode && (
-                <>
-                  <RenameFloorDialog
-                    branchId={branchId}
-                    floorId={activeFloor?.id ?? floors[0].id}
-                    currentName={activeFloor?.name ?? floors[0].name}
-                  />
-                  <AddFloorDialog branchId={branchId} />
-                  <Button variant="outline" size="sm" onClick={openAddTable}>
-                    <Plus className="h-4 w-4" />
-                    {translate("Add table")}
-                  </Button>
-                  <a href="/tables/cards" className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-[0.8rem] hover:bg-muted">{translate("Table cards (QR + NFC)")}</a>
-                  <a href="/tables/live" className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-[0.8rem] hover:bg-muted">{translate("Live board")}</a>
-                  <a href="/tables/nfc" className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-[0.8rem] hover:bg-muted">{translate("Ordering mode & NFC tags")}</a>
-                  <CreateTablesDialog branchId={branchId} floorId={activeFloor?.id ?? floors[0].id} floorName={activeFloor?.name ?? floors[0].name} existing={(activeFloor ?? floors[0]).tables.map((t) => t.number)} />
-                  <div className="w-full"><LayoutsBar branchId={branchId} floor={activeFloor ?? floors[0]} /></div>
-                  {(activeFloor ?? floors[0]).tables.length > 0 && <ManageTablesDialog branchId={branchId} tables={(activeFloor ?? floors[0]).tables} floorName={activeFloor?.name ?? floors[0].name} />}
-                </>
-              )}
+            <div className="flex flex-wrap items-center gap-2">
+              <a href="/tables/cards" className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-[0.8rem] hover:bg-muted">{translate("Table cards (QR)")}</a>
             </div>
-
-            <Card ref={cardRef} className="overflow-auto p-3 sm:p-6">
-              <div
-                className="relative"
-                style={
-                  fitScale < 1
-                    ? { width: availableWidth, height: (canvasHeight - 40) * fitScale + 24 }
-                    : { width: canvasWidth, height: canvasHeight, minWidth: "100%" }
-                }
-              >
-                <div
-                  className="absolute left-0 top-0 origin-top-left"
-                  style={{ width: canvasWidth, height: canvasHeight, transform: fitScale < 1 ? `scale(${fitScale})` : undefined }}
-                >
-                {activeFloor?.tables.map((table) =>
-                  editMode ? (
-                    <EditableTableTile
-                      key={table.id}
-                      table={table}
-                      branchId={branchId}
-                      onEdit={() => openEditTable(table)}
-                    />
-                  ) : (
-                    <TableTile
-                      key={table.id}
-                      table={table}
-                      allTables={allTables}
-                      branchId={branchId}
-                      style={{
-                        left: table.posX,
-                        top: table.posY,
-                        width: table.width,
-                        height: table.height,
-                      }}
-                    />
-                  ),
-                )}
-                {activeFloor?.tables.length === 0 && (
-                  <p className="py-10 text-center text-sm text-muted-foreground">
-                    {translate("No tables on this floor yet.")}
+            <Card className="p-3 sm:p-6">
+              {allTables.length === 0 ? (
+                <div className="flex flex-col items-center gap-3 py-10 text-center">
+                  <p className="text-sm font-medium text-foreground">{translate("No tables yet")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {canManage
+                      ? translate("Add your first table — then tap it to open it and get its QR code.")
+                      : translate("Ask a manager to add tables.")}
                   </p>
-                )}
                 </div>
-              </div>
+              ) : editMode ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {allTables.map((table) => (
+                    <button
+                      key={table.id}
+                      type="button"
+                      onClick={() => floor && openEditor(table, floor.id)}
+                      className="flex h-24 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-border text-xs font-medium shadow-sm transition-colors hover:border-primary hover:bg-muted"
+                    >
+                      <span className="text-sm font-semibold">{table.name ?? `T${table.number}`}</span>
+                      <span className="text-[11px] opacity-80">{table.capacity} {translate("guests")}</span>
+                      <span className="inline-flex items-center gap-1 text-[10px] text-primary">
+                        <Pencil className="h-3 w-3" />
+                        {translate("Edit")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {allTables.map((table) => (
+                    <div key={table.id} className="relative h-24">
+                      <TableTile
+                        table={table}
+                        allTables={allTables}
+                        branchId={branchId}
+                        style={{ left: 0, top: 0, width: "100%", height: "100%" }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
 
             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
@@ -210,23 +153,16 @@ export default function TablesPage() {
           </div>
 
           <div className="flex flex-col gap-6">
-            <WaitlistPanel branchId={branchId} availableTables={availableTables} />
-            {!editMode && <GuestCodesPanel branchId={branchId} floors={floors} />}
+            {!editMode && floors && <GuestCodesPanel branchId={branchId} floors={floors} />}
           </div>
         </div>
-      ) : (
-        <Card className="flex flex-col items-center gap-3 p-16 text-center">
-          <p className="text-sm font-medium text-foreground">{translate("No floors yet")}</p>
-          <p className="text-sm text-muted-foreground">{canManage ? translate("Add your first floor to start building the layout.") : translate("Ask a manager to set up the floor plan.")}</p>
-          {canManage && <AddFloorDialog branchId={branchId} />}
-        </Card>
       )}
 
-      {activeFloor && (
+      {editorFloorId && (
         <TableEditorDialog
           key={editorKey}
           branchId={branchId}
-          floorId={activeFloor.id}
+          floorId={editorFloorId}
           table={editorTable}
           open={editorOpen}
           onOpenChange={setEditorOpen}

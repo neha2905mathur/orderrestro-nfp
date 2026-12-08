@@ -22,19 +22,10 @@ export default function TableCardsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{translate("Table cards")}</h1>
-          <p className="text-sm text-muted-foreground">{translate("QR code and NFC link for each table")}</p>
+          <p className="text-sm text-muted-foreground">{translate("QR code for each table")}</p>
         </div>
         <Button onClick={() => window.print()}>{translate("Print")}</Button>
       </div>
-      <Card className="p-4 text-sm text-muted-foreground print:hidden">
-        <p className="font-medium text-foreground">{translate("Writing the NFC cards")}</p>
-        <ol className="mt-1 list-decimal space-y-1 pl-5">
-          <li>{translate("On an Android phone with NFC, open an NFC tag app (for example “NFC Tools”) and choose")} <b>{translate("Write → Add a record → URL / URI")}</b>.</li>
-          <li>{translate("Paste the table’s link from below, then hold the card to the phone. One link per card.")}</li>
-          <li>{translate("Test it: tap the card with another phone. It should open this table’s menu.")}</li>
-        </ol>
-        <p className="mt-2">{translate("The link contains a private token for the table, not the table number. If a card is lost or copied, use “New QR code” on the table (Tables > Edit floor plan) and rewrite that card. Card types, chips and any read-range or phone-compatibility claims have not been checked on your actual cards.")}</p>
-      </Card>
       {isLoading ? <p className="text-sm text-muted-foreground">{translate("Loading…")}</p> : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
           {tables.map((t) => {
@@ -43,7 +34,6 @@ export default function TableCardsPage() {
               <li key={t.id} className="break-inside-avoid">
                 <Card className="flex flex-col items-center gap-3 p-4 text-center">
                   <p className="text-xl font-semibold">{translate("Table {number}", { number: t.number })}</p>
-                  <p className="text-xs text-muted-foreground">{t.floorName}</p>
                   {url ? (
                     <>
                       <div className="rounded-xl bg-white p-2"><QRCodeSVG value={url} size={150} level="M" /></div>
@@ -53,7 +43,7 @@ export default function TableCardsPage() {
                         <Button size="xs" variant="outline" onClick={() => { void navigator.clipboard?.writeText(url); toast.success(translate("Link copied")); }}>{translate("Copy")}</Button>
                       </div>
                     </>
-                  ) : <p className="text-xs text-destructive">{translate("No QR code yet. Open the table in the editor and create one.")}</p>}
+                  ) : <p className="text-xs text-destructive">{translate("No QR code yet. Open the table from Tables and create one.")}</p>}
                 </Card>
               </li>
             );
