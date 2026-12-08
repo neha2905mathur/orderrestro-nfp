@@ -1,0 +1,49 @@
+# Combined single-service build for Hostless free tier: NestJS backend +
+# Next.js web in ONE container (backend on 127.0.0.1:4000, web on $PORT).
+# AGPLv3 - upstream: github.com/Raktim94/nodedr-restaurant-pos
+FROM node:22-alpine3.22 AS base
+RUN corepack enable
+WORKDIR /repo
+
+FROM base AS deps
+RUN apk add --no-cache openssl python3 make g++ linux-headers eudev-dev libusb-dev pkgconfig
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY apps/backend/package.json apps/backend/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/types/package.json packages/types/package.json
+RUN pnpm install --frozen-lockfile
+
+FROM deps AS builder
+# Next bakes the rewrite target at build time; backend is same-container.
+ARG BACKEND_URL=http://127.0.0.1:4000
+ENV BACKEND_URL=${BACKEND_URL}
+COPY packages/types packages/types
+COPY apps/backend apps/backend
+COPY apps/web apps/web
+COPY mobile/www/pos/lib/region-currency.js mobile/www/pos/lib/region-currency.js
+RUN pnpm --filter @nodedr-restaurant/types build
+RUN pnpm --filter @nodedr-restaurant/backend exec prisma generate
+RUN NODE_OPTIONS=--max-old-space-size=3072 pnpm --filter @nodedr-restaurant/backend build
+RUN NODE_OPTIONS=--max-old-space-size=3072 pnpm --filter web build
+
+FROM node:22-alpine3.22 AS runtime
+RUN apk add --no-cache openssl eudev-libs libstdc++ postgresql16-client
+WORKDIR /repo
+ENV NODE_ENV=production HOSTNAME=0.0.0.0
+# backend
+COPY --from=builder /repo/node_modules ./node_modules
+COPY --from=builder /repo/apps/backend/node_modules ./apps/backend/node_modules
+COPY --from=builder /repo/apps/backend/dist ./apps/backend/dist
+COPY --from=builder /repo/apps/backend/prisma ./apps/backend/prisma
+COPY --from=builder /repo/apps/backend/prisma.config.ts ./apps/backend/prisma.config.ts
+COPY --from=builder /repo/apps/backend/package.json ./apps/backend/package.json
+COPY --from=builder /repo/packages/types/dist ./packages/types/dist
+COPY --from=builder /repo/packages/types/package.json ./packages/types/package.json
+COPY --from=builder /repo/packages/types/node_modules ./packages/types/node_modules
+# web (standalone)
+COPY --from=builder /repo/apps/web/.next/standalone /web/
+COPY --from=builder /repo/apps/web/public /web/apps/web/public
+COPY --from=builder /repo/apps/web/.next/static /web/apps/web/.next/static
+COPY start-combined.sh /repo/start-combined.sh
+EXPOSE 10000
+CMD ["sh", "/repo/start-combined.sh"]
