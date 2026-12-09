@@ -73,6 +73,7 @@ export class PublicMenuController {
       orderId,
       typeof body?.origin === 'string' ? body.origin.slice(0, 200) : undefined,
       sessionToken,
+      orderToken,
     );
   }
 
