@@ -367,7 +367,8 @@ export default function PublicMenuPage({
   // The Table Lounge lives on the congratulations screen only, from order
   // confirmation until the order is served — not on the menu page.
   useEffect(() => {
-    if (status?.order) seenActiveOrder.current = true;
+    const sameOrder = !placed || !status?.order?.orderNumber || status.order.orderNumber === placed.orderNumber;
+    if (status?.order && sameOrder) seenActiveOrder.current = true;
     if (awaitingAccept && !placed && status?.order && status.order.acceptance !== "PENDING") {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- acceptance arrives from the polling query, not from render
       setPlaced({ orderNumber: awaitingAccept });
@@ -375,7 +376,7 @@ export default function PublicMenuPage({
       return;
     }
     if (!placed) return;
-    if (status?.order?.kitchen === "SERVED" || (seenActiveOrder.current && !status?.order)) {
+    if ((sameOrder && status?.order?.kitchen === "SERVED") || (seenActiveOrder.current && !status?.order)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal order state arrives from the polling query, not from render
       setOrderDone(true);
     }
