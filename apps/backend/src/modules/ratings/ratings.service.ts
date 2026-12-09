@@ -134,8 +134,15 @@ export class RatingsService {
     let menuItemId: string | null = null;
     let menuItemName: string | null = null;
     if (photo?.photoUrl) {
-      const url = String(photo.photoUrl).slice(0, 300);
-      if (!url.startsWith('/api/uploads/'))
+      // Photos are uploaded through our own endpoint first. On free hosting
+      // with its ephemeral disk that endpoint returns a data URI stored in
+      // Postgres; older rows reference /api/uploads/ paths. Anything else
+      // (an outside URL) is refused.
+      const url = String(photo.photoUrl);
+      if (
+        (!url.startsWith('data:image/') && !url.startsWith('/api/uploads/')) ||
+        url.length > 2_000_000
+      )
         throw new BadRequestException('Photo must be uploaded here first');
       const item = order.items.find((i) => i.menuItemId === photo.menuItemId);
       if (!item)
