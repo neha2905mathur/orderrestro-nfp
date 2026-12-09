@@ -453,5 +453,6 @@
   "order.pickDishForPhoto": "Please pick which dish the photo shows.",
   "order.customerPhotos": "customer photos",
   "order.customerPhoto": "Customer photo of {name}",
-  "nav.tiffin": "Tiffin"
+  "nav.tiffin": "Tiffin",
+  "nav.lounge": "Lounge"
 }

@@ -121,6 +121,7 @@ model Branch {
   allergenSubjects  AllergenSubject[]
   restaurantId      String
   restaurant        Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  loungeEnabled     Boolean            @default(false)
   attendance        Attendance[]
   deliveryZones     DeliveryZone[]
   shifts            Shift[]
@@ -3875,6 +3876,35 @@ model TiffinTick {
 
   @@unique([subscriptionId, date])
   @@map("tiffin_ticks")
+}
+
+// Social Lounge (Neha Food Point, basic port): guests at different tables
+// chat with each other. Join needs the table QR token, so only people
+// physically in the restaurant get in. Owner can switch it off and mute a table.
+model LoungeSession {
+  id         String   @id @default(cuid())
+  branchId   String
+  tableId    String
+  tableLabel String
+  nick       String
+  muted      Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([branchId])
+  @@map("lounge_sessions")
+}
+
+model LoungeMessage {
+  id         String   @id @default(cuid())
+  branchId   String
+  tableId    String
+  tableLabel String
+  nick       String
+  text       String
+  createdAt  DateTime @default(now())
+
+  @@index([branchId, createdAt])
+  @@map("lounge_messages")
 }
 
 model OrderRating {

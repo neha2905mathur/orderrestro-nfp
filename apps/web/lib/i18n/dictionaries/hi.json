@@ -453,5 +453,6 @@
   "order.pickDishForPhoto": "Kripya batayein photo kaun se dish ki hai.",
   "order.customerPhotos": "customer ki photos",
   "order.customerPhoto": "{name} ki customer photo",
-  "nav.tiffin": "टिफिन"
+  "nav.tiffin": "टिफिन",
+  "nav.lounge": "लाउंज"
 }

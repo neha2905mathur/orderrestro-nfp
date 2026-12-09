@@ -36,6 +36,7 @@ import { DownloadsModule } from './modules/downloads/downloads.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { GiftCardsModule } from './modules/gift-cards/gift-cards.module';
 import { TiffinModule } from './modules/tiffin/tiffin.module';
+import { LoungeModule } from './modules/lounge/lounge.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { SyncModule } from './sync/sync.module';
@@ -94,6 +95,7 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     CustomersModule,
     GiftCardsModule,
     TiffinModule,
+    LoungeModule,
     InventoryModule,
     SettingsModule,
     SyncModule,

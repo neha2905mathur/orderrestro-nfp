@@ -8,6 +8,7 @@ import { PauseBadge } from "@/components/menu/pause-badge";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
+import { LoungeCard } from "@/components/order/lounge-card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ModifierPickerDialog } from "@/components/pos/modifier-picker-dialog";
@@ -689,6 +690,8 @@ export default function PublicMenuPage({
           addLine(pickerItem, ids, label, extra);
         }}
       />
+
+      <LoungeCard qrToken={qrToken} />
 
       <footer className="border-t border-border px-5 py-6 text-center text-xs text-muted-foreground">
         {data?.taxMode === "EXCLUSIVE"
