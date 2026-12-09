@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { TiffinService } from './tiffin.service';
 
-@Controller('tiffin')
+@Controller('v1/tiffin')
 export class TiffinController {
   constructor(
     private readonly tiffin: TiffinService,
