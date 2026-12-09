@@ -61,6 +61,14 @@ export default function KdsPage() {
   // The Held column only appears when something is actually held, so a board
   // in a restaurant that never uses course pacing is unchanged.
   const columns = COLUMNS.filter((c) => c.status !== "HELD" || byStatus("HELD").length > 0);
+  // One-phone kitchen (Neha Food Point: a single cook with one Android phone):
+  // instead of swiping between status columns, the phone shows one priority
+  // list - new orders first, ready orders last - and each card carries its own
+  // big advance button, so the cook never hunts for the next step.
+  const PHONE_ORDER: KotStatusDto[] = ["NEW", "HELD", "ACCEPTED", "PREPARING", "READY"];
+  const phoneTickets = [...shown].sort(
+    (a, b) => PHONE_ORDER.indexOf(a.status) - PHONE_ORDER.indexOf(b.status),
+  );
   const pendingOrders = incoming.data ?? [];
   // One persistent live region per urgency level. Always mounted (never
   // inserted with text) so screen readers reliably announce updates.
@@ -175,9 +183,26 @@ export default function KdsPage() {
           retrying={tickets.isFetching}
         />
       ) : (
+        <>
+        {/* Phone: one priority list, no column swiping. */}
+        <div className="flex flex-col gap-3 sm:hidden">
+          {(tickets.isLoading || !canFetch) &&
+            Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-32 rounded-2xl" />
+            ))}
+          {canFetch && !tickets.isLoading && phoneTickets.length === 0 && (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              {translate("No tickets - new orders will appear here with a sound.")}
+            </p>
+          )}
+          {phoneTickets.map((ticket) => (
+            <TicketCard key={ticket.id} ticket={ticket} branchId={branchId} />
+          ))}
+        </div>
+        {/* Bigger screens: the status column board. */}
         <div
           className={cn(
-            "flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto sm:grid sm:snap-none sm:grid-cols-2 sm:gap-4 sm:overflow-hidden",
+            "hidden min-h-0 flex-1 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-hidden",
             columns.length > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4",
           )}
         >
@@ -204,6 +229,7 @@ export default function KdsPage() {
             </div>
           ))}
         </div>
+        </>
       )}
     </div>
   );
