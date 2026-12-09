@@ -319,20 +319,11 @@ export class TablesService {
     assignedWaiterId?: string,
   ) {
     await this.assertTableInBranch(branchId, id);
-    // A table with an unpaid bill cannot be marked free/reserved/cleaning by
-    // hand - that is how a live order ended up hidden behind an "Available"
-    // tile. Pay or cancel the bill first (both release the table themselves).
-    if (status !== 'OCCUPIED') {
-      const open = await this.prisma.order.findFirst({
-        where: { tableId: id, status: 'OPEN' },
-        select: { orderNumber: true },
-      });
-      if (open) {
-        throw new ConflictException(
-          `This table has an open bill (#${open.orderNumber}) - pay or cancel it first`,
-        );
-      }
-    }
+    // The staff member's choice always wins, even with an open bill on the
+    // table: they can see the floor and the orders screen, the system cannot.
+    // A hand-set status is marked manual so automatic status writes (order
+    // created, bill paid) leave it alone until a new order starts the normal
+    // lifecycle again.
     if (status === 'AVAILABLE') {
       await this.prisma.tableSession.updateMany({
         where: { tableId: id, status: 'ACTIVE' },
@@ -348,6 +339,7 @@ export class TablesService {
       data: {
         status,
         statusSince: new Date(),
+        statusManual: true,
         ...(assignedWaiterId ? { assignedWaiterId } : {}),
       },
     });

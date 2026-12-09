@@ -78,6 +78,9 @@ interface PublicStatus {
     paged: boolean;
     items?: { id: string; menuItemId: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
+  // True when the table is not Available and this device holds no valid
+  // session grant: another guest is using the table right now.
+  tableInUse?: boolean;
   openRequests: ("WAITER" | "BILL")[];
 }
 
@@ -142,11 +145,13 @@ export default function PublicMenuPage({
   const { qrToken } = use(params);
   const { t, locale } = useI18n();
   const nameStorageKey = `qr-guest-name:${qrToken}`;
+  const phoneStorageKey = `qr-guest-phone:${qrToken}`;
   const [cart, setCart] = useState<CartLine[]>([]);
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
   const queryClient = useQueryClient();
   const [placed, setPlaced] = useState<{ orderNumber: string; at: number } | null>(null);
   const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
   // Half/Full choice per menu item that offers both sizes.
@@ -222,6 +227,8 @@ export default function PublicMenuPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [nameDraft, setNameDraft] = useState("");
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
 
   // Read any name saved earlier this session after mount, not in the state
   // initializer — sessionStorage isn't available during server rendering,
@@ -247,6 +254,8 @@ export default function PublicMenuPage({
       const saved = sessionStorage.getItem(nameStorageKey);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (saved) setGuestName(saved);
+      const savedPhone = sessionStorage.getItem(phoneStorageKey);
+      if (savedPhone) setGuestPhone(savedPhone);
     } catch {
       // Storage can be blocked (private mode / embedded webview); the menu
       // still works with in-memory state only.
@@ -305,6 +314,17 @@ export default function PublicMenuPage({
     if (!showCancelled) cancelSoundPlayed.current = false;
   }, [showCancelled]);
 
+  // Count this visit: once per page load with a known name + mobile, the
+  // customer is merged by number and their scan count goes up in the admin
+  // Customers list.
+  const scanPinged = useRef(false);
+  useEffect(() => {
+    if (scanPinged.current || !guestName || !guestPhone) return;
+    scanPinged.current = true;
+    api.post(`/public/menu/${qrToken}/scan`, { name: guestName, phone: guestPhone }).catch(() => { /* counting is best-effort */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [guestName, guestPhone]);
+
   const requestService = useMutation({
     mutationFn: (type: "WAITER" | "BILL") => api.post(`/public/menu/${qrToken}/request`, { type }, hdr()),
     onError: (e) => { lostSession(e); },
@@ -330,7 +350,7 @@ export default function PublicMenuPage({
   });
 
   const items = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, modifierIds: l.modifierIds, portion: l.portion }));
-  const orderRequest = { items, payment: payChoice, guestName };
+  const orderRequest = { items, payment: payChoice, guestName, guestPhone };
   const placeOrder = useMutation({
     mutationFn: (body: typeof orderRequest) => {
       const sig = JSON.stringify(body);
@@ -339,6 +359,9 @@ export default function PublicMenuPage({
     },
     onError: (e) => {
       lostSession(e);
+      if (e instanceof ApiError && e.code === "TABLE_IN_USE") {
+        void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+      }
       if (e instanceof ApiError && e.code === "ITEM_UNAVAILABLE") {
         queryClient.setQueryData<PublicMenuResponse>(["public-menu", qrToken], (current) => withReportedMenuPauses(current, e.pausedItems));
         void queryClient.invalidateQueries({ queryKey: ["public-menu", qrToken] });
@@ -371,13 +394,21 @@ export default function PublicMenuPage({
 
   const confirmName = () => {
     const trimmed = nameDraft.trim();
+    const phone = phoneDraft.replace(/\D/g, "").replace(/^91(?=[6-9]\d{9}$)/, "");
     if (!trimmed) return;
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      setPhoneError(true);
+      return;
+    }
+    setPhoneError(false);
     try {
       sessionStorage.setItem(nameStorageKey, trimmed);
+      sessionStorage.setItem(phoneStorageKey, phone);
     } catch {
-      // Keep the name for this visit even when persistence is unavailable.
+      // Keep the details for this visit even when persistence is unavailable.
     }
     setGuestName(trimmed);
+    setGuestPhone(phone);
   };
 
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
@@ -512,6 +543,28 @@ export default function PublicMenuPage({
           >
             {t("order.orderAgain")}
           </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // The table is not Available and this device holds no valid session: the
+  // guest at the table is still using it. This screen keeps polling every 8s,
+  // so it opens by itself the moment the staff frees the table.
+  if (status?.tableInUse) {
+    return (
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
+        <div className="absolute right-4 top-4 flex items-center gap-1.5">
+          <CustomerOptionsMenu />
+          <LanguageSwitcher compact />
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <div role="status" className="flex flex-col items-center gap-3">
+          <UtensilsCrossed className="h-12 w-12 text-muted-foreground" aria-hidden />
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.tableInUseTitle")}</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("order.tableInUseDesc")}</p>
+          {data?.tableName && <p className="mt-1 inline-flex items-center rounded-full bg-primary/10 px-3 py-0.5 text-xs font-medium text-primary">{data.tableName}</p>}
         </div>
       </div>
     );
@@ -658,7 +711,7 @@ export default function PublicMenuPage({
     );
   }
 
-  if (!guestName) {
+  if (!guestName || !guestPhone) {
     return (
       <div lang={LOCALE_TAGS[locale]} className={`relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
         <div className="absolute right-4 top-4 flex items-center gap-1.5">
@@ -695,7 +748,22 @@ export default function PublicMenuPage({
               maxLength={60}
             />
           </div>
-          <Button type="submit" className="h-11" disabled={!nameDraft.trim()}>
+          <div className="flex flex-col gap-2 text-left">
+            <Label htmlFor="guest-phone">{t("order.whatsYourMobile")}</Label>
+            <Input
+              id="guest-phone"
+              value={phoneDraft}
+              onChange={(e) => { setPhoneDraft(e.target.value); setPhoneError(false); }}
+              placeholder={t("order.mobilePlaceholder")}
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={12}
+              aria-invalid={phoneError}
+            />
+            {phoneError && <p role="alert" className="text-sm text-destructive">{t("order.mobileInvalid")}</p>}
+          </div>
+          <p className="text-xs text-muted-foreground">{t("order.phoneConsent")}</p>
+          <Button type="submit" className="h-11" disabled={!nameDraft.trim() || !phoneDraft.trim()}>
             {t("order.continueToMenu")}
           </Button>
         </form>

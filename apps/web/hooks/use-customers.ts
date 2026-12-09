@@ -18,6 +18,8 @@ export interface Customer {
   notes: string | null;
   marketingOptOut?: boolean;
   loyaltyPoints: number;
+  // QR visits: how many times this customer scanned a table QR.
+  scanCount: number;
   walletBalance: string;
   createdAt: string;
 }

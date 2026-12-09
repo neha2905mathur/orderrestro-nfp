@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Gift, Pencil, Star, Trash2 } from "lucide-react";
+import { QrCode, Gift, Pencil, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "@/lib/toast";
@@ -78,6 +78,8 @@ export default function CustomersPage() {
                 </span>
               </div>
               <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1" title={t("QR scans")}>
+                  <QrCode className="h-3.5 w-3.5" />{t("{scanCount} scans", { scanCount: c.scanCount ?? 0 })}</span>
                 <span className="flex items-center gap-1">
                   <Star className="h-3.5 w-3.5" />{t("{loyaltyPoints} pts", { loyaltyPoints: c.loyaltyPoints })}</span>
                 {Number(c.walletBalance) > 0 && (

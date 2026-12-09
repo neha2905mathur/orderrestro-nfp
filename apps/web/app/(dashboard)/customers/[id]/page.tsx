@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { ArrowLeft, CreditCard, Gift, Pencil, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, CreditCard, Gift, Pencil, QrCode, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -108,7 +108,7 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="flex items-center gap-3 p-5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-warning/10 text-warning">
             <Star className="h-5 w-5" />
@@ -139,6 +139,17 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
             <p className="text-xs text-muted-foreground">{t("Gift cards")}</p>
             <p className="text-xl font-semibold tabular-nums text-foreground">
               {customer.giftCards.length}
+            </p>
+          </div>
+        </Card>
+        <Card className="flex items-center gap-3 p-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <QrCode className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-xs text-muted-foreground">{t("QR scans")}</p>
+            <p className="text-xl font-semibold tabular-nums text-foreground">
+              {customer.scanCount ?? 0}
             </p>
           </div>
         </Card>

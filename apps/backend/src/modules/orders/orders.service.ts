@@ -566,10 +566,19 @@ export class OrdersService {
       });
 
       if (dto.tableId && !options.historical) {
-        await tx.table.update({
+        // A real new order occupies the table and restarts the automatic
+        // lifecycle - unless the staff pinned a non-available status by hand
+        // (out of service, cleaning): their choice stands until they change it.
+        const t = await tx.table.findUnique({
           where: { id: dto.tableId },
-          data: { status: 'OCCUPIED', statusSince: new Date() },
+          select: { status: true, statusManual: true },
         });
+        if (!t?.statusManual || t.status === 'AVAILABLE') {
+          await tx.table.update({
+            where: { id: dto.tableId },
+            data: { status: 'OCCUPIED', statusSince: new Date(), statusManual: false },
+          });
+        }
       }
 
       // A pending online order must not reach the kitchen until accepted
@@ -1313,7 +1322,13 @@ export class OrdersService {
     const stillOpen = await tx.order.count({
       where: { tableId, status: 'OPEN', id: { not: exceptOrderId } },
     });
-    if (stillOpen === 0) {
+    // A status the staff set by hand wins: paying the last bill must not free
+    // a table they marked occupied, reserved or out of service.
+    const current = await tx.table.findUnique({
+      where: { id: tableId },
+      select: { statusManual: true },
+    });
+    if (stillOpen === 0 && !current?.statusManual) {
       await tx.table.update({
         where: { id: tableId },
         data: { status: 'AVAILABLE', statusSince: new Date() },
@@ -1641,10 +1656,16 @@ export class OrdersService {
         },
       });
       if (moving) {
-        await tx.table.update({
+        const t = await tx.table.findUnique({
           where: { id: dto.tableId },
-          data: { status: 'OCCUPIED', statusSince: new Date() },
+          select: { status: true, statusManual: true },
         });
+        if (!t?.statusManual || t.status === 'AVAILABLE') {
+          await tx.table.update({
+            where: { id: dto.tableId },
+            data: { status: 'OCCUPIED', statusSince: new Date(), statusManual: false },
+          });
+        }
         await this.releaseTableIfIdle(tx, order.tableId, orderId);
       }
     });

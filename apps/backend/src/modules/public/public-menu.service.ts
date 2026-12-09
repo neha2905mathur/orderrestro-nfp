@@ -67,6 +67,33 @@ export class PublicMenuService {
     };
   }
 
+  /**
+   * An identified visit on the QR page: merge the customer by mobile number
+   * and count the scan. Runs when the page opens with saved details and when
+   * the name + mobile form is submitted, so every identified visit counts once.
+   */
+  async recordScan(qrToken: string, name: string | undefined, phone: string) {
+    const table = await this.resolveTable(qrToken);
+    const branchId = table.floor.branchId;
+    const existing = await this.prisma.customer.findFirst({
+      where: { branchId, phone },
+    });
+    if (existing) {
+      await this.prisma.customer.update({
+        where: { id: existing.id },
+        data: {
+          scanCount: { increment: 1 },
+          ...(name && !existing.name ? { name } : {}),
+        },
+      });
+    } else {
+      await this.prisma.customer.create({
+        data: { branchId, phone, name: name ?? null, scanCount: 1 },
+      });
+    }
+    return { ok: true };
+  }
+
   /** Customer-visible menu tree, shared by the table-QR page and the kiosk. */
   async menuCategoriesForBranch(branchId: string) {
     const categories = await this.prisma.menuCategory.findMany({
@@ -205,6 +232,7 @@ export class PublicMenuService {
     items: CartItemDto[],
     guestName: string,
     opts: {
+      guestPhone?: string;
       payment?: 'CASH' | 'ONLINE';
       idempotencyKey?: string;
       sessionToken?: string;
@@ -215,6 +243,20 @@ export class PublicMenuService {
     const branchId = table.floor.branchId;
     // Dine-in ordering needs a live session grant or a verified tag tap; a photographed or shared static QR is not enough.
     const via = await this.authoriseTable(table, opts);
+    // One visit at a time: while the table is anything but Available, only the
+    // device that placed the running order (it holds a session grant) may add
+    // to it. Any other phone scanning the same QR gets a clear "in use" answer
+    // until the staff mark the table Available again.
+    if (table.status !== 'AVAILABLE') {
+      try {
+        await this.sessions.assertGrant(table.id, opts.sessionToken);
+      } catch {
+        throw new SessionError(
+          'This table is in use right now. Please wait for the staff to free it, or ask them for help.',
+          'TABLE_IN_USE',
+        );
+      }
+    }
 
     // Claim before creating: two concurrent submissions of the same basket
     // must produce one order (and one kitchen ticket), not two.
@@ -243,6 +285,30 @@ export class PublicMenuService {
       );
     }
 
+    // Merge the guest into the customer list by mobile number: repeat
+    // visitors land on the same customer, and the bill carries the number.
+    let customerId: string | undefined;
+    if (opts.guestPhone) {
+      const existing = await this.prisma.customer.findFirst({
+        where: { branchId, phone: opts.guestPhone },
+      });
+      if (existing) {
+        customerId = existing.id;
+        if (guestName && !existing.name) {
+          await this.prisma.customer.update({
+            where: { id: existing.id },
+            data: { name: guestName },
+          });
+        }
+      } else {
+        customerId = (
+          await this.prisma.customer.create({
+            data: { branchId, phone: opts.guestPhone, name: guestName || null },
+          })
+        ).id;
+      }
+    }
+
     let result: Awaited<ReturnType<PublicMenuService['createOrAdd']>>;
     try {
       result = await this.createOrAdd(
@@ -251,6 +317,8 @@ export class PublicMenuService {
         items,
         guestName,
         opts.payment,
+        opts.guestPhone,
+        customerId,
       );
       if (claimId) await this.confirmKey(claimId, result.id);
     } catch (e) {
@@ -260,11 +328,11 @@ export class PublicMenuService {
     // A guest who got in by tapping the tag has no session yet or is joining one: the first accepted order opens the
     // table (once), and the phone gets a session grant so it can pay and order again without tapping.
     let sessionGrant: string | undefined;
-    if (via === 'ACCESS') {
+    if (via === 'ACCESS' || via === 'NONE') {
       const session = await this.sessions.ensureSession(
         branchId,
         table.id,
-        'NFC',
+        via === 'ACCESS' ? 'NFC' : 'GUEST_ORDER',
       );
       sessionGrant = await this.sessions.grantFor(session.id);
     }
@@ -282,6 +350,8 @@ export class PublicMenuService {
     items: CartItemDto[],
     guestName: string,
     payment?: 'CASH' | 'ONLINE',
+    guestPhone?: string,
+    customerId?: string,
   ) {
     // A guest who already ordered once this visit and scans again to add more should land on the same
     // tab, not open a second order for the table; mirrors how staff add a round from the POS.
@@ -315,6 +385,15 @@ export class PublicMenuService {
           },
         });
       }
+      if (!openOrder.customerId && (customerId || guestPhone)) {
+        await this.prisma.order.update({
+          where: { id: openOrder.id },
+          data: {
+            ...(customerId ? { customerId } : {}),
+            ...(guestPhone ? { guestPhone } : {}),
+          },
+        });
+      }
       return this.ordersService.addItems(branchId, openOrder.id, items, {
         enforceModifierLimits: true,
         websiteOnly: true,
@@ -339,7 +418,14 @@ export class PublicMenuService {
     return this.ordersService.createOrder(
       branchId,
       createdById,
-      { type: 'QR_ORDER', tableId: table.id, guestName, items },
+      {
+        type: 'QR_ORDER',
+        tableId: table.id,
+        guestName,
+        guestPhone,
+        customerId,
+        items,
+      },
       // ONLINE: the kitchen waits for the confirmed payment. CASH: the kitchen starts now and the money is taken
       // at the register by staff; the order stays unpaid until they record it.
       {
@@ -515,6 +601,16 @@ export class PublicMenuService {
         await this.sessions.assertGrant(table.id, sessionToken);
       } catch {
         trusted = false;
+      }
+    }
+    // While the table is not Available, only the device holding this visit's
+    // session grant may see the live order; every other phone scanning the
+    // same QR gets "table in use" until the staff free the table.
+    if (table.status !== 'AVAILABLE') {
+      try {
+        await this.sessions.assertGrant(table.id, sessionToken);
+      } catch {
+        return { order: null, openRequests: [], tableInUse: true };
       }
     }
     const order = await this.prisma.order.findFirst({

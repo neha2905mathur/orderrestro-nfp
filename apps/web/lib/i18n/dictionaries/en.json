@@ -469,5 +469,11 @@
   "order.cancelledTitle": "Order cancelled",
   "order.cancelledDesc": "Sorry, the kitchen could not take this order. Please talk to the staff.",
   "order.orderAgain": "Order again",
-  "order.waitForCurrent": "Your order #{number} is on the way. You can place a new order after it is delivered."
+  "order.waitForCurrent": "Your order #{number} is on the way. You can place a new order after it is delivered.",
+  "order.whatsYourMobile": "Your mobile number",
+  "order.mobilePlaceholder": "98765 43210",
+  "order.mobileInvalid": "Please enter a valid 10-digit mobile number",
+  "order.phoneConsent": "Your number is used only for your order and occasional offers. No spam.",
+  "order.tableInUseTitle": "This table is in use",
+  "order.tableInUseDesc": "Someone at this table is ordering right now. Please wait a moment. This page opens by itself as soon as the table is free."
 }

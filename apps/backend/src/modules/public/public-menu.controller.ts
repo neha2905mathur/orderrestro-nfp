@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import {
   publicOrderSchema,
+  publicScanSchema,
   publicRequestSchema,
 } from '@nodedr-restaurant/types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -44,18 +45,30 @@ export class PublicMenuController {
     @Headers('x-table-session') sessionToken?: string,
     @Headers('x-table-access') accessToken?: string,
   ) {
-    const { items, guestName, payment, idempotencyKey } = body as {
+    const { items, guestName, guestPhone, payment, idempotencyKey } = body as {
       items: never;
       guestName: string;
+      guestPhone: string;
       payment?: 'CASH' | 'ONLINE';
       idempotencyKey?: string;
     };
     return this.publicMenuService.createOrder(qrToken, items, guestName, {
+      guestPhone,
       payment,
       idempotencyKey,
       sessionToken,
       accessToken,
     });
+  }
+
+  // The QR page reports an identified visit: merge the customer by mobile
+  // number and count the scan, so the admin list shows who came how often.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('menu/:qrToken/scan')
+  @UsePipes(new ZodValidationPipe(publicScanSchema))
+  recordScan(@Param('qrToken') qrToken: string, @Body() body: unknown) {
+    const { name, phone } = body as { name?: string; phone: string };
+    return this.publicMenuService.recordScan(qrToken, name, phone);
   }
 
   // Starts the guest's online payment (Stripe or whichever gateway is on). The amount is the server's bill.

@@ -155,6 +155,12 @@ export const publicCartItemSchema = cartItemSchema
   });
 export const publicOrderSchema = z.object({
   guestName: z.string().trim().min(1, "Please enter your name").max(60),
+  // Required on the QR page: the bill, the customer list entry and offers all
+  // hang off this number. Indian 10-digit mobile.
+  guestPhone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number"),
   items: z.array(publicCartItemSchema).min(1).max(50),
   // How the guest will pay. Omitted = the older behaviour (no payment choice).
   payment: z.enum(["CASH", "ONLINE"]).optional(),
@@ -163,6 +169,17 @@ export const publicOrderSchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(80).optional(),
 });
 export type PublicOrderDto = z.infer<typeof publicOrderSchema>;
+
+// The QR page reports an identified visit (name + mobile saved) so the
+// customer's scan count in the admin list stays honest.
+export const publicScanSchema = z.object({
+  name: z.string().trim().min(1).max(60).optional(),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number"),
+});
+export type PublicScanDto = z.infer<typeof publicScanSchema>;
 
 // Self-service kiosk order. No name or any other personal data is collected.
 // requestId is a client-generated idempotency key: the kiosk keeps the same

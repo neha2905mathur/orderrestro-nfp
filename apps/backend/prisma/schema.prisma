@@ -649,6 +649,10 @@ model Table {
   // waitlist seating). Powers the "how long has this table been occupied/
   // reserved" timer on the floor view and POS table picker.
   statusSince DateTime    @default(now())
+  // Set when staff change the status by hand: automatic status writes (order
+  // created, bill paid, reservation, waitlist) leave a manually-set status
+  // alone until a new order starts the normal lifecycle again.
+  statusManual Boolean    @default(false)
 
   // Floor designer layout — percentage-based so any canvas size renders consistently
   posX     Float   @default(0)
@@ -1603,6 +1607,9 @@ model Customer {
   notes       String?
 
   loyaltyPoints   Int     @default(0)
+  // How many times this customer scanned a table QR (rough visit counter for
+  // the QR page; counted once per identified page visit).
+  scanCount       Int     @default(0)
   // Personal referral code (created the first time it is needed).
   referralCode    String? @unique
   // Opted out of marketing messages; excluded from every campaign audience.

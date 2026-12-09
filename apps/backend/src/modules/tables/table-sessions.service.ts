@@ -58,6 +58,7 @@ export class SessionError extends HttpException {
     message: string,
     code:
       | 'TABLE_SESSION_REQUIRED'
+      | 'TABLE_IN_USE'
       | 'TABLE_SESSION_EXPIRED'
       | 'TABLE_SESSION_BAD_CODE'
       | 'TABLE_SESSION_LOCKED',
