@@ -526,6 +526,13 @@ export class PublicMenuService {
             status: 'PAID',
             createdAt: { gt: new Date(Date.now() - 3 * 3_600_000) },
           },
+          // A just-cancelled order stays visible for 15 minutes so the guest's
+          // phone can show the red "order cancelled" screen instead of the
+          // order simply vanishing.
+          {
+            status: 'CANCELLED',
+            updatedAt: { gt: new Date(Date.now() - 15 * 60_000) },
+          },
         ],
       },
       orderBy: { createdAt: 'desc' },
