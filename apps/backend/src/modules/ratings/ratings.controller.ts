@@ -27,7 +27,8 @@ const submitSchema = z.object({
   token: z.string().min(20).max(300),
   stars: z.number().int().min(1).max(5),
   comment: z.string().max(2000).optional(),
-  photoUrl: z.string().max(300).optional(),
+  // Data URIs (DB-stored photos) run long; the service enforces what prefixes are allowed.
+  photoUrl: z.string().max(2_000_000).optional(),
   menuItemId: z.string().max(40).optional(),
 });
 
