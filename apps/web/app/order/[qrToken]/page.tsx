@@ -449,6 +449,9 @@ export default function PublicMenuPage({
         <p className="text-xs text-muted-foreground">
           {t("order.orderNumberSent", { number: placed.orderNumber })}
         </p>
+        {orderStatusCard && status?.order && !status.order.paid && status.order.payIntent === "ONLINE" && (
+          <div className="mt-2 w-full max-w-lg text-left">{orderStatusCard}</div>
+        )}
         {!orderDone && (
           <div className="mt-2 w-full max-w-lg text-left">
             <TimePassCard qrToken={qrToken} />
