@@ -6,6 +6,8 @@ import { AlertTriangle } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ImportCsvDialog } from "@/components/imports/import-csv-dialog";
+import { CameraScanDialog } from "@/components/inventory/camera-scan-dialog";
+import { toast } from "@/lib/toast";
 import { AddIngredientDialog } from "@/components/inventory/add-ingredient-dialog";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
@@ -39,6 +41,9 @@ function InventoryView() {
     if (me?.user && !hasPermission(me.user, "inventory.manage") && hasPermission(me.user, "journal.manage")) router0.replace("/inventory/journal");
   }, [me, router0]);
   const [search, setSearch] = useState("");
+  const [scanOpen, setScanOpen] = useState(false);
+  const [addSignal, setAddSignal] = useState(0);
+  const [scannedSku, setScannedSku] = useState("");
   // Dashboard deep link: /inventory?filter=low starts on the low-stock view.
   const params = useSearchParams();
   const router = useRouter();
@@ -65,6 +70,22 @@ function InventoryView() {
         (view === "low" && (isLowish(i) || (isOut(i) && Number(i.reorderLevel) > 0))) ||
         (view === "out" && isOut(i) && i.kind !== "PREPARED")),
   );
+  // Phone-camera barcode flow: scan a packet, land on its stock item. A code
+  // no item has opens "New stock item" with the barcode already filled in.
+  const onScan = (code: string) => {
+    const hit = active.find((i) => i.sku && i.sku.toLowerCase() === code.toLowerCase());
+    if (hit) {
+      setView("all");
+      setArea("");
+      setSearch(hit.name);
+      toast.success(translate("Found: {name}", { name: hit.name }));
+    } else {
+      setScannedSku(code);
+      setAddSignal((n) => n + 1);
+      toast.success(translate("New barcode - add it as a stock item"));
+    }
+  };
+
   const preparedGroup = Symbol("prepared");
   const byCat = new Map<string | typeof preparedGroup, typeof filtered>();
   for (const i of filtered) {
@@ -83,10 +104,24 @@ function InventoryView() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setScanOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm hover:bg-muted"
+          >
+            {translate("Scan barcode")}
+          </button>
           {canImport && <ImportCsvDialog kind="ingredients" branchId={branchId} />}
-          <AddIngredientDialog branchId={branchId} />
+          <AddIngredientDialog branchId={branchId} initialSku={scannedSku} openSignal={addSignal} />
         </div>
       </div>
+
+      <CameraScanDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onResult={onScan}
+        title={translate("Scan barcode")}
+      />
 
       <InventoryTabs />
 

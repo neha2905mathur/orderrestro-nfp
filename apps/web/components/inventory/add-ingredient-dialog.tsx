@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import type { IngredientUnit } from "@nodedr-restaurant/types";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { selectClass } from "@/components/inventory/production-entry-dialog";
+import { CameraScanDialog } from "@/components/inventory/camera-scan-dialog";
 import { useCreateIngredient } from "@/hooks/use-inventory";
 import { ApiError } from "@/lib/api";
 import { STOCK_CATEGORIES, STORAGE_AREAS } from "@/lib/restaurant-stock";
@@ -18,7 +19,15 @@ const UNITS: IngredientUnit[] = ["KG", "G", "L", "ML", "PIECE", "DOZEN", "PACK",
 
 interface Conv { unit: IngredientUnit; per: string }
 
-export function AddIngredientDialog({ branchId }: { branchId: string | null }) {
+export function AddIngredientDialog({
+  branchId,
+  initialSku,
+  openSignal,
+}: {
+  branchId: string | null;
+  initialSku?: string;
+  openSignal?: number;
+}) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -33,7 +42,17 @@ export function AddIngredientDialog({ branchId }: { branchId: string | null }) {
   const [par, setPar] = useState("");
   const [convs, setConvs] = useState<Conv[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [scanOpen, setScanOpen] = useState(false);
   const createIngredient = useCreateIngredient(branchId);
+
+  // A barcode scan that matched nothing lands here with the code filled in.
+  useEffect(() => {
+    if (openSignal) {
+      setSku(initialSku ?? "");
+      setOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSignal]);
 
   const reset = () => {
     setName(""); setKind("PURCHASED"); setUnit("KG"); setCategory(""); setSku(""); setLocation("");
@@ -104,7 +123,12 @@ export function AddIngredientDialog({ branchId }: { branchId: string | null }) {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-sku">{t("SKU / barcode")}</Label>
-              <Input id="i-sku" value={sku} onChange={(e) => setSku(e.target.value)} />
+              <div className="flex items-center gap-2">
+                <Input id="i-sku" value={sku} onChange={(e) => setSku(e.target.value)} />
+                <Button type="button" variant="outline" className="shrink-0" onClick={() => setScanOpen(true)}>
+                  {t("Scan")}
+                </Button>
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-loc">{t("Storage location")}</Label>
@@ -141,6 +165,12 @@ export function AddIngredientDialog({ branchId }: { branchId: string | null }) {
           </DialogFooter>
         </form>
       </DialogContent>
+      <CameraScanDialog
+        open={scanOpen}
+        onOpenChange={setScanOpen}
+        onResult={(code) => setSku(code)}
+        title={t("Scan barcode")}
+      />
     </Dialog>
   );
 }
