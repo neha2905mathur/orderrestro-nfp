@@ -30,6 +30,7 @@ interface PublicMenuItem {
   name: string;
   description: string | null;
   imageUrl: string | null;
+  customerPhotos?: string[];
   price: string;
   taxRatePercent: string;
   pausedUntil: string | null;
@@ -69,7 +70,7 @@ interface PublicStatus {
     kitchen: "WAITING_PAYMENT" | "SENT" | "NEW" | "PREPARING" | "READY" | "SERVED";
     lastPayment?: "CREATED" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "NEEDS_REVIEW" | null;
     paged: boolean;
-    items?: { id: string; nameSnapshot: string; quantity: number; status: string }[];
+    items?: { id: string; menuItemId: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
   openRequests: ("WAITER" | "BILL")[];
 }
@@ -512,6 +513,16 @@ export default function PublicMenuPage({
                             <span className="mt-1.5 block text-[15px] font-bold tabular-nums text-foreground">
                               {formatPrice(displayPrice(item))}
                             </span>
+                            {item.customerPhotos && item.customerPhotos.length > 0 && (
+                              <div className="mt-2 flex items-center gap-1.5">
+                                {item.customerPhotos.map((url) => (
+                                  <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={t("order.customerPhoto", { name: item.name })}>
+                                    <img src={url} alt="" loading="lazy" className="h-10 w-10 rounded-lg border border-border object-cover" />
+                                  </a>
+                                ))}
+                                <span className="text-[10px] text-muted-foreground">{t("order.customerPhotos")}</span>
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -610,7 +621,7 @@ export default function PublicMenuPage({
                       : ""}
                 {t(`order.kitchen.${status.order.kitchen}`)}
               </p>
-              {status.order.paid && <div className="mt-3"><RatingCard orderId={status.order.id} /></div>}
+              {status.order.paid && <div className="mt-3"><RatingCard orderId={status.order.id} items={status.order.items} /></div>}
               {!status.order.paid && status.order.payIntent === "ONLINE" && (
                 <div className="mt-3 flex flex-col gap-2">
                   {(status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED") && (

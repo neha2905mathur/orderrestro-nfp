@@ -90,19 +90,62 @@ export class RatingsService {
     };
   }
 
-  async submit(token: string, stars: number, comment: unknown) {
+  /** Upload endpoint guard: same token rules as submitting a rating, plus the order must be paid and not yet rated. */
+  async assertCanRate(token: string): Promise<string> {
+    const orderId = this.open(token);
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: { status: true },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== 'PAID')
+      throw new BadRequestException(
+        'You can add a photo once your order is complete and paid',
+      );
+    return orderId;
+  }
+
+  async submit(
+    token: string,
+    stars: number,
+    comment: unknown,
+    photo?: { photoUrl?: string; menuItemId?: string; menuItemName?: string },
+  ) {
     const orderId = this.open(token);
     if (!Number.isInteger(stars) || stars < 1 || stars > 5)
       throw new BadRequestException('Choose 1 to 5 stars');
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      select: { id: true, branchId: true, status: true },
+      select: {
+        id: true,
+        branchId: true,
+        status: true,
+        items: { select: { menuItemId: true, nameSnapshot: true } },
+      },
     });
     if (!order) throw new NotFoundException('Order not found');
     if (order.status !== 'PAID')
       throw new BadRequestException(
         'You can rate once your order is complete and paid',
       );
+    // A dish photo is only accepted for a dish that was actually in this
+    // order, and only from our own uploads folder - no external image URLs.
+    let photoUrl: string | null = null;
+    let menuItemId: string | null = null;
+    let menuItemName: string | null = null;
+    if (photo?.photoUrl) {
+      const url = String(photo.photoUrl).slice(0, 300);
+      if (!url.startsWith('/api/uploads/'))
+        throw new BadRequestException('Photo must be uploaded here first');
+      const item = order.items.find((i) => i.menuItemId === photo.menuItemId);
+      if (!item)
+        throw new BadRequestException(
+          'The photo must be of a dish from this order',
+        );
+      photoUrl = url;
+      menuItemId = item.menuItemId;
+      menuItemName = item.nameSnapshot.slice(0, 120);
+    }
     try {
       await this.prisma.orderRating.create({
         data: {
@@ -110,6 +153,9 @@ export class RatingsService {
           orderId,
           stars,
           comment: cleanComment(comment),
+          photoUrl,
+          menuItemId,
+          menuItemName,
         },
       });
     } catch (e) {

@@ -1,8 +1,22 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { SessionUser } from '@nodedr-restaurant/types';
 import { z } from 'zod';
+import {
+  assertValidImageSignature,
+  imageUploadOptions,
+} from '../../common/upload/image-upload.config';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -13,6 +27,8 @@ const submitSchema = z.object({
   token: z.string().min(20).max(300),
   stars: z.number().int().min(1).max(5),
   comment: z.string().max(2000).optional(),
+  photoUrl: z.string().max(300).optional(),
+  menuItemId: z.string().max(40).optional(),
 });
 
 @ApiTags('ratings')
@@ -36,7 +52,25 @@ export class RatingsController {
     @Body(new ZodValidationPipe(submitSchema))
     body: z.infer<typeof submitSchema>,
   ) {
-    return this.ratings.submit(body.token, body.stars, body.comment);
+    return this.ratings.submit(body.token, body.stars, body.comment, {
+      photoUrl: body.photoUrl,
+      menuItemId: body.menuItemId,
+    });
+  }
+
+  // The guest's own dish photo, uploaded while rating. Same token rules as
+  // the rating itself, so a random visitor cannot push files here.
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('public/ratings/upload-photo')
+  @UseInterceptors(FileInterceptor('file', imageUploadOptions))
+  async uploadPhoto(
+    @Body('token') token: string,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    if (!file) throw new BadRequestException('No file uploaded');
+    await this.ratings.assertCanRate(token ?? '');
+    assertValidImageSignature(file.path);
+    return { url: `/api/uploads/${file.filename}` };
   }
 
   @Auth('ratings.view')

@@ -120,9 +120,26 @@ export class PublicMenuService {
       },
     });
     const summaries = await this.allergens.publicSummaries(branchId);
+    // Real customer photos from ratings: newest first, up to 3 per dish.
+    const photos = await this.prisma.orderRating.findMany({
+      where: { branchId, photoUrl: { not: null }, menuItemId: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      select: { menuItemId: true, photoUrl: true },
+    });
+    const photosByItem = new Map<string, string[]>();
+    for (const ph of photos) {
+      if (!ph.menuItemId || !ph.photoUrl) continue;
+      const list = photosByItem.get(ph.menuItemId) ?? [];
+      if (list.length < 3) list.push(ph.photoUrl);
+      photosByItem.set(ph.menuItemId, list);
+    }
     return categories.map((category) => ({
       ...category,
-      items: projectMenuAllergens(category.items, summaries),
+      items: projectMenuAllergens(category.items, summaries).map((item) => ({
+        ...item,
+        customerPhotos: photosByItem.get(item.id) ?? [],
+      })),
     }));
   }
 
@@ -503,6 +520,7 @@ export class PublicMenuService {
         items: {
           select: {
             id: true,
+            menuItemId: true,
             nameSnapshot: true,
             quantity: true,
             status: true,

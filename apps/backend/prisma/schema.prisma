@@ -3852,6 +3852,11 @@ model OrderRating {
   orderId   String   @unique
   stars     Int
   comment   String?
+  // Customer's real photo of a dish from this order (optional). Shown to
+  // other customers on that dish in the public menu.
+  photoUrl      String?
+  menuItemId    String?
+  menuItemName  String?
   createdAt DateTime @default(now())
 
   @@index([branchId, createdAt])

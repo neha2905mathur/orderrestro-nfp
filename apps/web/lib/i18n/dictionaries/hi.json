@@ -447,5 +447,10 @@
   "\"{name}\" added": "\"{name}\" जोड़ा गया",
   "\"{name}\" deleted": "\"{name}\" हटाया गया",
   "Gross (grams)": "कुल वज़न (ग्राम)",
-  "Tare (grams)": "बर्तन का वज़न (ग्राम)"
+  "Tare (grams)": "बर्तन का वज़न (ग्राम)",
+  "order.addDishPhoto": "Apne dish ki asli photo jodi (optional)",
+  "order.whichDish": "Ye photo kaun se dish ki hai?",
+  "order.pickDishForPhoto": "Kripya batayein photo kaun se dish ki hai.",
+  "order.customerPhotos": "customer ki photos",
+  "order.customerPhoto": "{name} ki customer photo"
 }
