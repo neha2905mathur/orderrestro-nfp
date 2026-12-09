@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Auth } from '../../common/decorators/auth.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { TiffinService } from './tiffin.service';
 
@@ -18,8 +19,8 @@ export class TiffinController {
 
   @Post()
   @Auth('tiffin.manage')
-  async create(@Query('branchId') branchId: string, @Body() body: any) {
-    await this.access.check(branchId);
+  async create(@CurrentUser() user: { restaurantId: string }, @Query('branchId') branchId: string, @Body() body: any) {
+    await this.access.assertAccess(user.restaurantId, branchId);
     return this.tiffin.create(branchId, body);
   }
 

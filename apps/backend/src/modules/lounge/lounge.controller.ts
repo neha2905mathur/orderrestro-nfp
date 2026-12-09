@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Auth } from '../../common/decorators/auth.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { LoungeService } from './lounge.service';
 
@@ -15,15 +16,15 @@ export class LoungeController {
 
   @Get()
   @Auth('lounge.manage')
-  async state(@Query('branchId') branchId: string) {
-    await this.access.check(branchId);
+  async state(@CurrentUser() user: { restaurantId: string }, @Query('branchId') branchId: string) {
+    await this.access.assertAccess(user.restaurantId, branchId);
     return this.lounge.state(branchId);
   }
 
   @Post('toggle')
   @Auth('lounge.manage')
-  async toggle(@Query('branchId') branchId: string, @Body() body: { enabled?: boolean }) {
-    await this.access.check(branchId);
+  async toggle(@CurrentUser() user: { restaurantId: string }, @Query('branchId') branchId: string, @Body() body: { enabled?: boolean }) {
+    await this.access.assertAccess(user.restaurantId, branchId);
     return this.lounge.setEnabled(branchId, !!body?.enabled);
   }
 
