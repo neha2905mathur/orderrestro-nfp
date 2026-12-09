@@ -44,6 +44,7 @@ export class PublicMenuController {
     @Body() body: unknown,
     @Headers('x-table-session') sessionToken?: string,
     @Headers('x-table-access') accessToken?: string,
+    @Headers('x-order-token') orderToken?: string,
   ) {
     const { items, guestName, guestPhone, payment, idempotencyKey } = body as {
       items: never;
@@ -58,6 +59,7 @@ export class PublicMenuController {
       idempotencyKey,
       sessionToken,
       accessToken,
+      orderToken,
     });
   }
 
@@ -136,8 +138,9 @@ export class PublicMenuController {
   getStatus(
     @Param('qrToken') qrToken: string,
     @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
   ) {
-    return this.publicMenuService.getStatus(qrToken, sessionToken);
+    return this.publicMenuService.getStatus(qrToken, sessionToken, orderToken);
   }
 
   @Throttle({ default: { limit: 6, ttl: 60_000 } })

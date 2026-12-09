@@ -475,5 +475,12 @@
   "order.mobileInvalid": "Please enter a valid 10-digit mobile number",
   "order.phoneConsent": "Your number is used only for your order and occasional offers. No spam.",
   "order.tableInUseTitle": "This table is in use",
-  "order.tableInUseDesc": "Someone at this table is ordering right now. Please wait a moment. This page opens by itself as soon as the table is free."
+  "order.tableInUseDesc": "Someone at this table is ordering right now. Please wait a moment. This page opens by itself as soon as the table is free.",
+  "order.waitingConfirmTitle": "Order sent. Waiting for confirmation",
+  "order.waitingConfirmDesc": "The restaurant has your order {number}. This page turns green with your order timeline the moment they confirm it. Please stay on this page.",
+  "order.confirmingPaymentTitle": "Confirming your payment",
+  "order.confirmingPaymentDesc": "This can take a few seconds. The green screen opens by itself as soon as the payment is confirmed.",
+  "order.paymentFailedTitle": "Payment failed 😔",
+  "order.paymentFailedDesc": "No money was taken for this attempt. Your order is saved. Check out again, or pay at the counter.",
+  "order.checkoutAgain": "Checkout again"
 }

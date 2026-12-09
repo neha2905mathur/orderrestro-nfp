@@ -1029,7 +1029,19 @@ export class GatewayPaymentsService {
     });
     if (!exists) throw new NotFoundException('Payment not found');
     const p = await this.refresh(id);
-    return { status: p.status, test: p.mode === 'TEST' };
+    // The return page sends the guest back to their order page once the
+    // outcome is known, so the order screen can react (green when paid,
+    // "payment failed" when not).
+    let orderUrl: string | null = null;
+    if (p.orderId) {
+      const order = await this.prisma.order.findUnique({
+        where: { id: p.orderId },
+        select: { table: { select: { qrToken: true } } },
+      });
+      if (order?.table?.qrToken)
+        orderUrl = `${this.baseUrl()}/order/${order.table.qrToken}`;
+    }
+    return { status: p.status, test: p.mode === 'TEST', orderUrl };
   }
 
   private present(p: GatewayPayment) {

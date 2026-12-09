@@ -257,6 +257,8 @@ export class OrdersService {
     options: {
       channel?: 'STAFF' | 'ONLINE';
       requireAcceptance?: boolean;
+      /** Even a branch that auto-confirms online orders must not: a person always accepts first (QR counter orders). */
+      alwaysManualConfirm?: boolean;
       clientRequestId?: string;
       integrationKeyId?: string;
       clientRequestHash?: string;
@@ -293,7 +295,10 @@ export class OrdersService {
     // Online orders wait for staff approval unless this branch auto-confirms them.
     let acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' = 'NOT_REQUIRED';
     if (options.requireAcceptance) {
-      acceptance = branch.autoConfirmOrders ? 'ACCEPTED' : 'PENDING';
+      acceptance =
+        branch.autoConfirmOrders && !options.alwaysManualConfirm
+          ? 'ACCEPTED'
+          : 'PENDING';
     }
     const menuItemIds = [...new Set(dto.items.map((i) => i.menuItemId))];
     if (channel === 'ONLINE')
@@ -773,8 +778,10 @@ export class OrdersService {
         },
       });
 
-      // An order still waiting for its online payment sends nothing to the kitchen, including extra rounds.
-      if (!order.heldForPayment)
+      // An order still waiting for its online payment, or one the staff have
+      // not accepted yet, sends nothing to the kitchen, including extra
+      // rounds: acceptOrder() tickets everything in one go.
+      if (!order.heldForPayment && order.acceptance !== 'PENDING')
         await this.generateKots(tx, orderId, branchId, newItems);
 
       return result;

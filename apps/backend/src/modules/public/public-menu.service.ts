@@ -237,6 +237,7 @@ export class PublicMenuService {
       idempotencyKey?: string;
       sessionToken?: string;
       accessToken?: string;
+      orderToken?: string;
     } = {},
   ) {
     const table = await this.resolveTable(qrToken);
@@ -248,9 +249,12 @@ export class PublicMenuService {
     // to it. Any other phone scanning the same QR gets a clear "in use" answer
     // until the staff mark the table Available again.
     if (table.status !== 'AVAILABLE') {
-      try {
-        await this.sessions.assertGrant(table.id, opts.sessionToken);
-      } catch {
+      const allowed = await this.hasVisitProof(
+        table.id,
+        opts.sessionToken,
+        opts.orderToken,
+      );
+      if (!allowed) {
         throw new SessionError(
           'This table is in use right now. Please wait for the staff to free it, or ask them for help.',
           'TABLE_IN_USE',
@@ -426,12 +430,16 @@ export class PublicMenuService {
         customerId,
         items,
       },
-      // ONLINE: the kitchen waits for the confirmed payment. CASH: the kitchen starts now and the money is taken
-      // at the register by staff; the order stays unpaid until they record it.
+      // ONLINE: the kitchen waits for the confirmed payment. CASH: a person
+      // always accepts the order first; only then does the kitchen see it.
+      // The money is taken at the register; the order stays unpaid until
+      // they record it.
       {
         channel: 'ONLINE',
         payIntent: payment,
         heldForPayment: payment === 'ONLINE',
+        requireAcceptance: payment !== 'ONLINE',
+        alwaysManualConfirm: payment !== 'ONLINE',
       },
     );
   }
@@ -584,16 +592,72 @@ export class PublicMenuService {
       throw new ConflictException(
         'A payment was just started. Wait a minute for it to finish, or try again.',
       );
-    await this.prisma.order.update({
-      where: { id: orderId },
-      data: { payIntent: 'CASH' },
+    // Switching to counter payment turns this into a cash order, and every
+    // cash order waits for the staff to accept it before the kitchen sees it.
+    const flipped = await this.prisma.order.updateMany({
+      where: {
+        id: orderId,
+        payIntent: 'ONLINE',
+        heldForPayment: true,
+        status: { not: 'CANCELLED' },
+      },
+      data: { payIntent: 'CASH', heldForPayment: false, acceptance: 'PENDING' },
     });
-    await this.ordersService.releaseHeldOrder(order.branchId, orderId);
+    if (flipped.count === 0)
+      throw new ConflictException(
+        'This order is not waiting for an online payment anymore',
+      );
+    this.realtime.emitToBranch(order.branchId, 'order.updated', {
+      id: orderId,
+      acceptance: 'PENDING',
+    });
+    try {
+      await this.notifications.notifyByPermission(
+        order.branchId,
+        'orders.accept',
+        {
+          type: 'order.pending',
+          title: 'New online order — accept?',
+          body: `Order ${order.orderNumber} will pay at the counter`,
+          entity: 'Order',
+          entityId: orderId,
+        },
+      );
+    } catch {
+      /* a notification failure must not fail the switch */
+    }
     return { ok: true };
   }
 
+  /**
+   * The device running this visit proves itself two ways: the table session
+   * grant it got with the first order, or the signed per-order token it got
+   * at checkout (survives the table being freed and marked occupied again,
+   * which closes table sessions).
+   */
+  private async hasVisitProof(
+    tableId: string,
+    sessionToken?: string,
+    orderToken?: string,
+  ) {
+    try {
+      await this.sessions.assertGrant(tableId, sessionToken);
+      return true;
+    } catch {
+      /* fall through to the per-order token */
+    }
+    if (orderToken) {
+      const open = await this.prisma.order.findFirst({
+        where: { tableId, status: { in: ['OPEN', 'BILLED'] } },
+        select: { id: true },
+      });
+      if (open && this.ratings.ownsOrder(orderToken, open.id)) return true;
+    }
+    return false;
+  }
+
   /** Live status of the table's current tab, for the guest's QR page. */
-  async getStatus(qrToken: string, sessionToken?: string) {
+  async getStatus(qrToken: string, sessionToken?: string, orderToken?: string) {
     const table = await this.resolveTable(qrToken);
     let trusted = true;
     if (table.floor.branch.restaurant.requireTableSession) {
@@ -604,14 +668,15 @@ export class PublicMenuService {
       }
     }
     // While the table is not Available, only the device holding this visit's
-    // session grant may see the live order; every other phone scanning the
+    // proof may see the live order; every other phone scanning the
     // same QR gets "table in use" until the staff free the table.
     if (table.status !== 'AVAILABLE') {
-      try {
-        await this.sessions.assertGrant(table.id, sessionToken);
-      } catch {
-        return { order: null, openRequests: [], tableInUse: true };
-      }
+      const allowed = await this.hasVisitProof(
+        table.id,
+        sessionToken,
+        orderToken,
+      );
+      if (!allowed) return { order: null, openRequests: [], tableInUse: true };
     }
     const order = await this.prisma.order.findFirst({
       where: {

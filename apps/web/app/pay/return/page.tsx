@@ -24,12 +24,21 @@ function Return() {
       try {
         const r = await fetch(`/api/v1/payment-gateways/return-status/${encodeURIComponent(gp)}`);
         if (!r.ok) throw new Error();
-        const j = (await r.json()) as { status: State; test: boolean };
+        const j = (await r.json()) as { status: State; test: boolean; orderUrl?: string | null };
         if (stop) return;
         failures = 0;
         setState(j.status);
         setTest(j.test);
-        if (j.status !== "CREATED" && j.status !== "NEEDS_REVIEW") return;
+        if (j.status !== "CREATED" && j.status !== "NEEDS_REVIEW") {
+          // Straight back to the order page: it shows the green screen when
+          // the payment is confirmed, or "payment failed" with a fresh
+          // checkout button when it is not.
+          if (j.orderUrl) {
+            const dest = `${j.orderUrl}?pay=${j.status === "SUCCEEDED" ? "success" : "failed"}`;
+            timer = setTimeout(() => { window.location.href = dest; }, 2500);
+          }
+          return;
+        }
       } catch {
         if (stop) return;
         // One network blip must not tell a paying customer their payment was
@@ -64,6 +73,9 @@ function Return() {
       <view.Icon className="h-12 w-12" aria-hidden />
       <h1 className="text-2xl font-semibold" role="status" aria-live="polite">{view.title}</h1>
       <p className="text-muted-foreground">{view.body}</p>
+      {(state === "SUCCEEDED" || state === "FAILED" || state === "EXPIRED") && (
+        <p className="text-sm text-muted-foreground">Taking you back to your order…</p>
+      )}
     </main>
   );
 }

@@ -2,7 +2,7 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { Banknote, BellRing, CheckCircle2, ChefHat, Clock, Minus, MoreVertical, Moon, Plus, Receipt, Smartphone, Sun, UtensilsCrossed, XCircle } from "lucide-react";
+import { Banknote, BellRing, CheckCircle2, ChefHat, Clock, Loader2, Minus, MoreVertical, Moon, Plus, Receipt, Smartphone, Sun, UtensilsCrossed, XCircle } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { PauseBadge } from "@/components/menu/pause-badge";
@@ -146,6 +146,8 @@ export default function PublicMenuPage({
   const { t, locale } = useI18n();
   const nameStorageKey = `qr-guest-name:${qrToken}`;
   const phoneStorageKey = `qr-guest-phone:${qrToken}`;
+  const orderStorageKey = `qr-order:${qrToken}`;
+  const awaitPayKey = `qr-await-pay:${qrToken}`;
   const [cart, setCart] = useState<CartLine[]>([]);
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
   const queryClient = useQueryClient();
@@ -175,6 +177,14 @@ export default function PublicMenuPage({
   // at checkout: until then the guest stays on the menu and sees "awaiting
   // confirmation" in the order status card.
   const [awaitingAccept, setAwaitingAccept] = useState<string | null>(null);
+  // The order THIS phone placed (id from the checkout receipt), so the page
+  // can tell "my order" apart from someone else's tab on the same table.
+  const [myOrderId, setMyOrderId] = useState<string | null>(null);
+  // Online order whose payment is not confirmed yet: the screen waits or
+  // shows "payment failed", never the congratulations screen.
+  const [awaitingPay, setAwaitingPay] = useState<{ orderNumber: string; at: number } | null>(null);
+  // Where the Razorpay return page sent us back: ?pay=success | failed.
+  const [payReturn, setPayReturn] = useState<"success" | "failed" | null>(null);
   // A cancelled order gets a full red screen with a warning sound; the guest
   // dismisses it once, and it stays dismissed for that order.
   const [ackedCancelId, setAckedCancelId] = useState<string | null>(null);
@@ -184,6 +194,18 @@ export default function PublicMenuPage({
     const headers: Record<string, string> = {};
     if (orderId) {
       try { const ot = localStorage.getItem(`rating-token:${orderId}`); if (ot) headers["X-Order-Token"] = ot; } catch { /* storage blocked */ }
+    }
+    if (!headers["X-Order-Token"]) {
+      // The token this phone got when it placed the table's running order:
+      // proves "my own order" even after the table session was closed by the
+      // staff freeing and re-marking the table.
+      try {
+        const mine = sessionStorage.getItem(orderStorageKey);
+        if (mine) {
+          const parsed = JSON.parse(mine) as { token?: string };
+          if (parsed.token) headers["X-Order-Token"] = parsed.token;
+        }
+      } catch { /* storage blocked */ }
     }
     if (g) headers["X-Table-Session"] = g;
     if (access) headers["X-Table-Access"] = access;
@@ -251,6 +273,36 @@ export default function PublicMenuPage({
 
   useEffect(() => {
     try {
+      const mine = sessionStorage.getItem(orderStorageKey);
+      if (mine) {
+        const parsed = JSON.parse(mine) as { id?: string };
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        if (parsed.id) setMyOrderId(parsed.id);
+      }
+      const ap = sessionStorage.getItem(awaitPayKey);
+      if (ap) {
+        const parsed = JSON.parse(ap) as { orderNumber?: string; at?: number };
+        // Only a fresh flag means "still paying": after a few minutes an
+        // unconfirmed payment counts as failed, not as pending forever.
+        if (parsed.orderNumber && parsed.at && Date.now() - parsed.at < 3 * 60_000) {
+          setAwaitingPay({ orderNumber: parsed.orderNumber, at: parsed.at });
+        } else {
+          sessionStorage.removeItem(awaitPayKey);
+        }
+      }
+      const u = new URL(window.location.href);
+      const pay = u.searchParams.get("pay");
+      if (pay === "success" || pay === "failed") {
+        setPayReturn(pay);
+        u.searchParams.delete("pay");
+        window.history.replaceState(null, "", u.pathname + u.search);
+      }
+    } catch { /* storage blocked */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    try {
       const saved = sessionStorage.getItem(nameStorageKey);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (saved) setGuestName(saved);
@@ -290,8 +342,7 @@ export default function PublicMenuPage({
   // Live status of the table's tab and any pending waiter/bill request.
   const { data: status } = useQuery({
     queryKey: ["public-status", qrToken, grant],
-    queryFn: () => api.get<PublicStatus>(`/public/menu/${qrToken}/status`,
-      grant ? { headers: { "X-Table-Session": grant } } : undefined),
+    queryFn: () => api.get<PublicStatus>(`/public/menu/${qrToken}/status`, hdr()),
     refetchInterval: 8000,
     enabled: !!data,
   });
@@ -377,11 +428,24 @@ export default function PublicMenuPage({
         setAccess(null);
       }
       try { if ((order as { ratingToken?: string }).ratingToken) localStorage.setItem(`rating-token:${order.id}`, (order as { ratingToken?: string }).ratingToken!); } catch { /* storage blocked */ }
+      try {
+        const rt = (order as { ratingToken?: string }).ratingToken;
+        if (rt) sessionStorage.setItem(orderStorageKey, JSON.stringify({ id: order.id, token: rt }));
+      } catch { /* storage blocked */ }
       seenActiveOrder.current = false;
       setOrderDone(false);
-      setPlaced({ orderNumber: order.orderNumber, at: Date.now() });
+      setMyOrderId(order.id);
       setCheckingOut(false);
       setCart([]);
+      // No congratulations yet: cash waits for the restaurant to accept,
+      // online waits for Razorpay to confirm. The status poll flips the
+      // screen green once that happens.
+      if (request.payment === "ONLINE") {
+        setAwaitingPay({ orderNumber: order.orderNumber, at: Date.now() });
+        try { sessionStorage.setItem(awaitPayKey, JSON.stringify({ orderNumber: order.orderNumber, at: Date.now() })); } catch { /* storage blocked */ }
+      } else {
+        setAwaitingAccept(order.orderNumber);
+      }
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
       if (request.payment === "ONLINE") await startOnlinePayment(order.id);
     },
@@ -457,20 +521,29 @@ export default function PublicMenuPage({
   // The Table Lounge lives on the congratulations screen only, from order
   // confirmation until the order is served — not on the menu page.
   useEffect(() => {
-    const sameOrder = !placed || !status?.order?.orderNumber || status.order.orderNumber === placed.orderNumber;
-    if (status?.order && sameOrder) seenActiveOrder.current = true;
-    if (awaitingAccept && !placed && status?.order && status.order.acceptance !== "PENDING") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- acceptance arrives from the polling query, not from render
-      setPlaced({ orderNumber: awaitingAccept, at: Date.now() });
-      setAwaitingAccept(null);
-      return;
+    const o = status?.order;
+    const sameOrder = !placed || !o?.orderNumber || o.orderNumber === placed.orderNumber;
+    if (o && sameOrder) seenActiveOrder.current = true;
+    if (!placed && o && !cancelledOrder) {
+      const mine = myOrderId === o.id || awaitingAccept === o.orderNumber || awaitingPay?.orderNumber === o.orderNumber;
+      // The congratulations screen opens only on real confirmation: the
+      // restaurant accepted the cash order, or Razorpay confirmed the online
+      // payment (the webhook marked the order paid).
+      if (mine && (o.paid || o.acceptance === "ACCEPTED")) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- confirmation arrives from the polling query, not from render
+        setPlaced({ orderNumber: o.orderNumber ?? "", at: Date.now() });
+        setAwaitingAccept(null);
+        setAwaitingPay(null);
+        try { sessionStorage.removeItem(awaitPayKey); } catch { /* storage blocked */ }
+        return;
+      }
     }
     if (!placed) return;
-    if ((sameOrder && status?.order?.kitchen === "SERVED") || (seenActiveOrder.current && !status?.order)) {
+    if ((sameOrder && o?.kitchen === "SERVED") || (seenActiveOrder.current && !o)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal order state arrives from the polling query, not from render
       setOrderDone(true);
     }
-  }, [status, placed, awaitingAccept]);
+  }, [status, placed, awaitingAccept, awaitingPay, myOrderId, cancelledOrder, awaitPayKey]);
 
   const orderStatusCard = status?.order ? (
         <div className="mb-4 rounded-2xl border border-border p-4">
@@ -502,7 +575,7 @@ export default function PublicMenuPage({
               )}
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>
-                <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
+                <Button size="sm" variant="outline" className="border-foreground/40 text-foreground" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
               </div>
               {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
             </div>
@@ -565,6 +638,81 @@ export default function PublicMenuPage({
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.tableInUseTitle")}</h1>
           <p className="max-w-sm text-sm text-muted-foreground">{t("order.tableInUseDesc")}</p>
           {data?.tableName && <p className="mt-1 inline-flex items-center rounded-full bg-primary/10 px-3 py-0.5 text-xs font-medium text-primary">{data.tableName}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  // My own live order and where it stands before it is confirmed.
+  const myLiveOrder = status?.order && !cancelledOrder ? status.order : null;
+  const isMine = !!myLiveOrder && (myOrderId === myLiveOrder.id || awaitingAccept === myLiveOrder.orderNumber || awaitingPay?.orderNumber === myLiveOrder.orderNumber);
+  // Cash: a plain waiting screen until the restaurant accepts. Nothing else
+  // on it: no menu, no back, no other options.
+  const waitingConfirm = !placed && isMine && myLiveOrder!.acceptance === "PENDING";
+  const onlineUnpaid = !placed && isMine && myLiveOrder!.payIntent === "ONLINE" && !myLiveOrder!.paid && myLiveOrder!.acceptance !== "PENDING";
+  const paymentFailed = onlineUnpaid && payReturn !== "success" &&
+    (payReturn === "failed" || myLiveOrder!.lastPayment === "FAILED" || myLiveOrder!.lastPayment === "EXPIRED" || !awaitingPay);
+  const confirmingPayment = onlineUnpaid && !paymentFailed;
+
+  if (waitingConfirm) {
+    return (
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden />
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.waitingConfirmTitle")}</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("order.waitingConfirmDesc", { number: myLiveOrder!.orderNumber ?? "" })}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (confirmingPayment) {
+    return (
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
+          <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden />
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.confirmingPaymentTitle")}</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("order.confirmingPaymentDesc")}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (paymentFailed) {
+    return (
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
+        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <div role="alert" className="flex flex-col items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.paymentFailedTitle")}</h1>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("order.paymentFailedDesc")}</p>
+          <div className="mt-2 flex flex-col gap-2">
+            <Button
+              className="h-11"
+              onClick={() => {
+                const at = Date.now();
+                setAwaitingPay({ orderNumber: myLiveOrder!.orderNumber ?? "", at });
+                setPayReturn(null);
+                try { sessionStorage.setItem(awaitPayKey, JSON.stringify({ orderNumber: myLiveOrder!.orderNumber ?? "", at })); } catch { /* storage blocked */ }
+                void startOnlinePayment(myLiveOrder!.id);
+              }}
+            >
+              {t("order.checkoutAgain")}
+            </Button>
+            <Button
+              variant="outline"
+              className="h-11 border-foreground/40 text-foreground"
+              disabled={payAtRegister.isPending}
+              onClick={() => payAtRegister.mutate(myLiveOrder!.id)}
+            >
+              {t("order.payCounterInstead")}
+            </Button>
+          </div>
+          {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
         </div>
       </div>
     );
