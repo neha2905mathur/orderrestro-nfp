@@ -115,6 +115,7 @@ export default function PublicMenuPage({
   const queryClient = useQueryClient();
   const [placed, setPlaced] = useState<{ orderNumber: string } | null>(null);
   const [guestName, setGuestName] = useState("");
+  const [checkingOut, setCheckingOut] = useState(false);
   const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
   const [payError, setPayError] = useState<string | null>(null);
   // One key per basket + payment choice, kept across retries so a double tap or a dropped connection cannot make a second order.
@@ -297,6 +298,7 @@ export default function PublicMenuPage({
       seenActiveOrder.current = false;
       setOrderDone(false);
       setPlaced({ orderNumber: order.orderNumber });
+      setCheckingOut(false);
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
       if (request.payment === "ONLINE") await startOnlinePayment(order.id);
@@ -446,7 +448,6 @@ export default function PublicMenuPage({
         <p className="text-xs text-muted-foreground">
           {t("order.orderNumberSent", { number: placed.orderNumber })}
         </p>
-        {orderStatusCard && <div className="mt-2 w-full max-w-lg text-left">{orderStatusCard}</div>}
         {!orderDone && (
           <div className="mt-2 w-full max-w-lg text-left">
             <TimePassCard qrToken={qrToken} />
@@ -455,6 +456,63 @@ export default function PublicMenuPage({
         <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
           {t("order.orderMore")}
         </Button>
+      </div>
+    );
+  }
+
+  if (checkingOut && cartCount > 0) {
+    return (
+      <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col bg-background">
+        <div className="mx-auto w-full max-w-lg flex-1 px-5 py-6">
+          <button type="button" className="mb-4 text-sm text-muted-foreground underline" onClick={() => setCheckingOut(false)}>← Back to menu</button>
+          <h1 className="mb-1 text-xl font-semibold text-foreground">Checkout</h1>
+          <p className="mb-4 text-sm text-muted-foreground">{data?.branchName}</p>
+          <ul className="mb-4 flex flex-col gap-2 rounded-2xl border border-border p-4 text-sm">
+            {cart.map((l) => (
+              <li key={l.key} className="flex justify-between gap-3">
+                <span>{l.quantity} × {l.label}</span>
+                <span>{formatPrice(l.unitPrice * l.quantity)}</span>
+              </li>
+            ))}
+            <li className="mt-1 flex justify-between border-t border-border pt-2 font-semibold"><span>Total</span><span>{formatPrice(cartTotal)}</span></li>
+          </ul>
+        </div>
+        <div className="border-t border-border bg-background px-5 py-4">
+          {data?.payments?.online && (
+            <fieldset className="mx-auto mb-3 flex max-w-lg gap-2" aria-label={t("order.howPay")}>
+              {([["CASH", "order.payCounter"], ["ONLINE", "order.payPhone"]] as const).map(([v, label]) => (
+                <label key={v} className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-center text-sm ${payChoice === v ? "border-primary bg-primary/10 font-medium" : "border-border"}`}>
+                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
+                  {t(label)}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {!data?.payments?.online && <p className="mx-auto mb-2 max-w-lg text-center text-xs text-muted-foreground">{t("order.willPayCounter")}</p>}
+          <div className="mx-auto mb-3 max-w-lg"><AllergenSummary compact information={combineAllergenSummaries(cart.flatMap(line => {
+            const item = data?.categories.flatMap(c => c.items).find(i => i.id === line.menuItemId);
+            return [item?.allergenInformation, ...line.modifierIds.map(id => item?.modifierGroups.flatMap(g => g.modifierGroup.modifiers).find(m => m.id === id)?.allergenInformation)];
+          }))} /></div>
+          {blockedByPause && <p role="status" className="mx-auto mb-2 max-w-lg text-center text-sm text-warning">{t("menu.removePaused")}</p>}
+          <div className="mx-auto flex max-w-lg items-center gap-3">
+            <Button
+              className="h-12 flex-1"
+              disabled={blockedByPause || placeOrder.isPending || (!!data?.session?.required && !grant && !access)}
+              onClick={() => placeOrder.mutate(orderRequest)}
+            >
+              {placeOrder.isPending
+                ? t("order.placingOrder")
+                : `${t("order.placeOrder")} — ${cartCount} ${cartCount > 1 ? t("order.items") : t("order.item")} · ${formatPrice(cartTotal)}`}
+            </Button>
+          </div>
+          {placeOrder.isError && !(placeOrder.error instanceof ApiError && placeOrder.error.pausedItems.length && blockedByPause) && (
+            <p role="alert" className="mx-auto mt-2 max-w-lg text-center text-xs text-destructive">
+              {placeOrder.error instanceof ApiError
+                ? t(placeOrder.error.message)
+                : t("order.couldNotPlace")}
+            </p>
+          )}
+        </div>
       </div>
     );
   }
@@ -696,40 +754,11 @@ export default function PublicMenuPage({
 
       {cartCount > 0 && (
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background px-5 py-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
-          {data?.payments?.online && (
-            <fieldset className="mx-auto mb-3 flex max-w-lg gap-2" aria-label={t("order.howPay")}>
-              {([["CASH", "order.payCounter"], ["ONLINE", "order.payPhone"]] as const).map(([v, label]) => (
-                <label key={v} className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-center text-sm ${payChoice === v ? "border-primary bg-primary/10 font-medium" : "border-border"}`}>
-                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
-                  {t(label)}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {!data?.payments?.online && <p className="mx-auto mb-2 max-w-lg text-center text-xs text-muted-foreground">{t("order.willPayCounter")}</p>}
-          <div className="mx-auto mb-3 max-w-lg"><AllergenSummary compact information={combineAllergenSummaries(cart.flatMap(line => {
-            const item = data?.categories.flatMap(c => c.items).find(i => i.id === line.menuItemId);
-            return [item?.allergenInformation, ...line.modifierIds.map(id => item?.modifierGroups.flatMap(g => g.modifierGroup.modifiers).find(m => m.id === id)?.allergenInformation)];
-          }))} /></div>
-          {blockedByPause && <p role="status" className="mx-auto mb-2 max-w-lg text-center text-sm text-warning">{t("menu.removePaused")}</p>}
           <div className="mx-auto flex max-w-lg items-center gap-3">
-            <Button
-              className="h-12 flex-1"
-              disabled={blockedByPause || placeOrder.isPending || (!!data?.session?.required && !grant && !access)}
-              onClick={() => placeOrder.mutate(orderRequest)}
-            >
-              {placeOrder.isPending
-                ? t("order.placingOrder")
-                : `${t("order.placeOrder")} — ${cartCount} ${cartCount > 1 ? t("order.items") : t("order.item")} · ${formatPrice(cartTotal)}`}
+            <Button className="h-12 flex-1" onClick={() => setCheckingOut(true)}>
+              {`Checkout — ${cartCount} ${cartCount > 1 ? t("order.items") : t("order.item")} · ${formatPrice(cartTotal)}`}
             </Button>
           </div>
-          {placeOrder.isError && !(placeOrder.error instanceof ApiError && placeOrder.error.pausedItems.length && blockedByPause) && (
-            <p role="alert" className="mx-auto mt-2 max-w-lg text-center text-xs text-destructive">
-              {placeOrder.error instanceof ApiError
-                ? t(placeOrder.error.message)
-                : t("order.couldNotPlace")}
-            </p>
-          )}
         </div>
       )}
     </div>
