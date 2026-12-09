@@ -70,6 +70,16 @@ export class RatingsService {
     return orderId;
   }
 
+  /** True when this signed order token (given at order time) belongs to this order. */
+  ownsOrder(token: string | undefined, orderId: string): boolean {
+    if (!token) return false;
+    try {
+      return this.open(token) === orderId;
+    } catch {
+      return false;
+    }
+  }
+
   async status(token: string) {
     const orderId = this.open(token);
     const [order, rated] = await Promise.all([

@@ -392,6 +392,7 @@ export class PublicMenuService {
     qrToken: string,
     orderId: string,
     sessionToken?: string,
+    orderToken?: string,
   ) {
     const table = await this.resolveTable(qrToken);
     const order = await this.prisma.order.findFirst({
@@ -402,10 +403,16 @@ export class PublicMenuService {
     // The static QR is printed, photographed and shared. It must never be
     // enough to pay for an order or release one the kitchen is waiting to
     // cook, regardless of whether the restaurant opted into table sessions.
+    // With sessions switched off, the signed per-order token handed out when
+    // the order was placed proves this phone placed it (the QR alone does not).
+    const ownsOrder =
+      !table.floor.branch.restaurant.requireTableSession &&
+      this.ratings.ownsOrder(orderToken, order.id);
     if (
-      table.floor.branch.restaurant.requireTableSession ||
-      order.payIntent === 'ONLINE' ||
-      order.heldForPayment
+      !ownsOrder &&
+      (table.floor.branch.restaurant.requireTableSession ||
+        order.payIntent === 'ONLINE' ||
+        order.heldForPayment)
     ) {
       await this.sessions.assertGrant(table.id, sessionToken);
     }
@@ -439,11 +446,13 @@ export class PublicMenuService {
     orderId: string,
     origin?: string,
     sessionToken?: string,
+    orderToken?: string,
   ) {
     const { table, order } = await this.tableOrder(
       qrToken,
       orderId,
       sessionToken,
+      orderToken,
     );
     if (order.payIntent !== 'ONLINE')
       throw new BadRequestException(
@@ -460,8 +469,18 @@ export class PublicMenuService {
   }
 
   /** The guest could not pay online (or changed their mind) and will pay at the register: send it to the kitchen. */
-  async switchToCash(qrToken: string, orderId: string, sessionToken?: string) {
-    const { order } = await this.tableOrder(qrToken, orderId, sessionToken);
+  async switchToCash(
+    qrToken: string,
+    orderId: string,
+    sessionToken?: string,
+    orderToken?: string,
+  ) {
+    const { order } = await this.tableOrder(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
     if (order.payIntent !== 'ONLINE')
       throw new ConflictException(
         'This order is already set to pay at the register',

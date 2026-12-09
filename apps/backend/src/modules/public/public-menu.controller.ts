@@ -66,6 +66,7 @@ export class PublicMenuController {
     @Param('orderId') orderId: string,
     @Body() body: { origin?: string },
     @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
   ) {
     return this.publicMenuService.payOnline(
       qrToken,
@@ -81,8 +82,14 @@ export class PublicMenuController {
     @Param('qrToken') qrToken: string,
     @Param('orderId') orderId: string,
     @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
   ) {
-    return this.publicMenuService.switchToCash(qrToken, orderId, sessionToken);
+    return this.publicMenuService.switchToCash(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
   }
 
   // Wrong codes are also counted per session on the server (locks after 8); this is the outer rate limit.

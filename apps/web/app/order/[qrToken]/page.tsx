@@ -136,9 +136,12 @@ export default function PublicMenuPage({
   // at checkout: until then the guest stays on the menu and sees "awaiting
   // confirmation" in the order status card.
   const [awaitingAccept, setAwaitingAccept] = useState<string | null>(null);
-  const hdr = (): RequestInit => {
+  const hdr = (orderId?: string): RequestInit => {
     const g = grantRef.current ?? grant;
     const headers: Record<string, string> = {};
+    if (orderId) {
+      try { const ot = localStorage.getItem(`rating-token:${orderId}`); if (ot) headers["X-Order-Token"] = ot; } catch { /* storage blocked */ }
+    }
     if (g) headers["X-Table-Session"] = g;
     if (access) headers["X-Table-Access"] = access;
     return Object.keys(headers).length ? { headers } : {};
@@ -255,7 +258,7 @@ export default function PublicMenuPage({
   const startOnlinePayment = async (orderId: string) => {
     setPayError(null);
     try {
-      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin }, hdr());
+      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin }, hdr(orderId));
       if (!pay.checkoutUrl) throw new Error("no link");
       window.location.href = pay.checkoutUrl;
     } catch (e) {
@@ -265,7 +268,7 @@ export default function PublicMenuPage({
   };
 
   const payAtRegister = useMutation({
-    mutationFn: (orderId: string) => api.post(`/public/menu/${qrToken}/orders/${orderId}/pay-cash`, undefined, hdr()),
+    mutationFn: (orderId: string) => api.post(`/public/menu/${qrToken}/orders/${orderId}/pay-cash`, undefined, hdr(orderId)),
     onSuccess: () => { setPayError(null); void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] }); },
     onError: (e) => setPayError(e instanceof ApiError ? e.message : "order.changeFailed"),
   });
