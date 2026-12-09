@@ -30,9 +30,9 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  dataUriImageUploadOptions,
+  toDataUri,
+} from '../../common/upload/data-uri-upload';
 import { z } from 'zod';
 import { MenuService } from './menu.service';
 
@@ -229,17 +229,14 @@ export class MenuController {
 
   @Auth('menu.manage')
   @Post('items/upload-image')
-  @UseInterceptors(FileInterceptor('file', imageUploadOptions))
+  @UseInterceptors(FileInterceptor('file', dataUriImageUploadOptions))
   uploadItemImage(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    // fileFilter (imageUploadOptions) only saw the client-declared
-    // filename/mimetype before any bytes were read — verify the bytes
-    // actually on disk match a real image signature before this URL is
-    // ever handed back to be saved on a menu item and served publicly.
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    // Ephemeral filesystem on free hosting: dish photos are stored in the
+    // database as data URIs, not on disk. Magic bytes are verified inside.
+    return { url: toDataUri(file) };
   }
 
   @Auth('menu.manage')

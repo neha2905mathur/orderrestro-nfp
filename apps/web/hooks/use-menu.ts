@@ -2,6 +2,7 @@
 
 import type { MenuCategoryDto, MenuItemDto, MenuItemPauseDto } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { downscaleImage } from "@/lib/downscale-image";
 import { api } from "@/lib/api";
 
 export interface MenuCategory {
@@ -161,7 +162,7 @@ export function useDeleteCourse(branchId: string | null) {
 
 export function useUploadItemImage() {
   return useMutation({
-    mutationFn: (file: File) => api.upload<{ url: string }>("/menu/items/upload-image", file),
+    mutationFn: async (file: File) => api.upload<{ url: string }>("/menu/items/upload-image", await downscaleImage(file, 800)),
   });
 }
 

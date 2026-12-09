@@ -14,9 +14,9 @@ import { Throttle } from '@nestjs/throttler';
 import type { SessionUser } from '@nodedr-restaurant/types';
 import { z } from 'zod';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  dataUriImageUploadOptions,
+  toDataUri,
+} from '../../common/upload/data-uri-upload';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -62,15 +62,14 @@ export class RatingsController {
   // the rating itself, so a random visitor cannot push files here.
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('public/ratings/upload-photo')
-  @UseInterceptors(FileInterceptor('file', imageUploadOptions))
+  @UseInterceptors(FileInterceptor('file', dataUriImageUploadOptions))
   async uploadPhoto(
     @Body('token') token: string,
     @UploadedFile() file?: Express.Multer.File,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
     await this.ratings.assertCanRate(token ?? '');
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    return { url: toDataUri(file) };
   }
 
   @Auth('ratings.view')

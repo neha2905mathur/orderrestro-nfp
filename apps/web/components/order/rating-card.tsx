@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/context";
+import { downscaleImage } from "@/lib/downscale-image";
 import { api, ApiError } from "@/lib/api";
 
 // Shown only on the phone that placed an order, after it is paid. The token was handed to this phone when it ordered;
@@ -54,7 +55,7 @@ export function RatingCard({
         }
         const fd = new FormData();
         fd.append("token", token);
-        fd.append("file", photo);
+        fd.append("file", await downscaleImage(photo, 640));
         const up = await api.postForm<{ url: string }>("/public/ratings/upload-photo", fd);
         photoUrl = up.url;
         menuItemId = photoItemId;
