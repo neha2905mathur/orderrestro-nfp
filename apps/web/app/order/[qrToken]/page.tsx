@@ -213,7 +213,7 @@ export default function PublicMenuPage({
   }, []);
 
   useEffect(() => {
-    if (placed) {
+  if (placed) {
       vibrateSuccess();
       playSuccessChime();
     }
@@ -296,7 +296,7 @@ export default function PublicMenuPage({
       try { if ((order as { ratingToken?: string }).ratingToken) localStorage.setItem(`rating-token:${order.id}`, (order as { ratingToken?: string }).ratingToken!); } catch { /* storage blocked */ }
       seenActiveOrder.current = false;
       setOrderDone(false);
-      setAwaitingAccept(order.orderNumber);
+      setPlaced({ orderNumber: order.orderNumber });
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
       if (request.payment === "ONLINE") await startOnlinePayment(order.id);
@@ -379,6 +379,54 @@ export default function PublicMenuPage({
     }
   }, [status, placed, awaitingAccept]);
 
+  const orderStatusCard = status?.order ? (
+        <div className="mb-4 rounded-2xl border border-border p-4">
+          {status.order.orderNumber && <p className="text-sm font-medium text-foreground">
+            {t("order.orderNumber", { number: status.order.orderNumber })}
+            {status.order.acceptance === "PENDING" && ` — ${t("order.awaitingConfirmation")}`}
+          </p>}
+          {status.order.paged && (
+            <p role="alert" className="mt-2 rounded-xl bg-success/15 px-3 py-2 text-sm font-semibold text-foreground">{t("order.collect")}</p>
+          )}
+          <p className="mt-2 text-sm text-foreground" data-testid="order-state">
+            {status.order.paid
+              ? `${t("order.paid")} `
+              : status.order.payIntent === "CASH"
+                ? `${t("order.cashDue")} `
+                : status.order.heldForPayment
+                  ? `${t("order.waitingPayment")} `
+                  : ""}
+            {t(`order.kitchen.${status.order.kitchen}`)}
+          </p>
+          {status.order.paid && <div className="mt-3"><RatingCard orderId={status.order.id} items={status.order.items} /></div>}
+          {!status.order.paid && status.order.payIntent === "ONLINE" && (
+            <div className="mt-3 flex flex-col gap-2">
+              {(status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED") && (
+                <p role="alert" className="text-sm text-destructive">{t("order.chargeFailed")}</p>
+              )}
+              {status.order.lastPayment === "NEEDS_REVIEW" && (
+                <p role="alert" className="text-sm text-destructive">{t("order.chargeUnmatched")}</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>
+                <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
+              </div>
+              {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
+            </div>
+          )}
+          {status.order.items && <ul className="mt-2 flex flex-col gap-1 text-sm text-muted-foreground">
+            {status.order.items.map((i) => (
+              <li key={i.id} className="flex justify-between gap-3">
+                <span>
+                  {i.quantity} × {i.nameSnapshot}
+                </span>
+                <span>{Object.hasOwn(ITEM_STATUS_LABEL, i.status) ? t(ITEM_STATUS_LABEL[i.status]) : i.status}</span>
+              </li>
+            ))}
+          </ul>}
+        </div>
+  ) : null;
+
   if (placed) {
     return (
       <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
@@ -398,8 +446,9 @@ export default function PublicMenuPage({
         <p className="text-xs text-muted-foreground">
           {t("order.orderNumberSent", { number: placed.orderNumber })}
         </p>
+        {orderStatusCard && <div className="mt-2 w-full max-w-lg text-left">{orderStatusCard}</div>}
         {!orderDone && (
-          <div className="mt-4 w-full max-w-lg text-left">
+          <div className="mt-2 w-full max-w-lg text-left">
             <TimePassCard qrToken={qrToken} />
           </div>
         )}
@@ -597,53 +646,7 @@ export default function PublicMenuPage({
 
       {status && (status.order || status.openRequests.length > 0 || data) && (
         <section className="mx-auto max-w-lg px-5 pb-6">
-          {status.order && (
-            <div className="mb-4 rounded-2xl border border-border p-4">
-              {status.order.orderNumber && <p className="text-sm font-medium text-foreground">
-                {t("order.orderNumber", { number: status.order.orderNumber })}
-                {status.order.acceptance === "PENDING" && ` — ${t("order.awaitingConfirmation")}`}
-              </p>}
-              {status.order.paged && (
-                <p role="alert" className="mt-2 rounded-xl bg-success/15 px-3 py-2 text-sm font-semibold text-foreground">{t("order.collect")}</p>
-              )}
-              <p className="mt-2 text-sm text-foreground" data-testid="order-state">
-                {status.order.paid
-                  ? `${t("order.paid")} `
-                  : status.order.payIntent === "CASH"
-                    ? `${t("order.cashDue")} `
-                    : status.order.heldForPayment
-                      ? `${t("order.waitingPayment")} `
-                      : ""}
-                {t(`order.kitchen.${status.order.kitchen}`)}
-              </p>
-              {status.order.paid && <div className="mt-3"><RatingCard orderId={status.order.id} items={status.order.items} /></div>}
-              {!status.order.paid && status.order.payIntent === "ONLINE" && (
-                <div className="mt-3 flex flex-col gap-2">
-                  {(status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED") && (
-                    <p role="alert" className="text-sm text-destructive">{t("order.chargeFailed")}</p>
-                  )}
-                  {status.order.lastPayment === "NEEDS_REVIEW" && (
-                    <p role="alert" className="text-sm text-destructive">{t("order.chargeUnmatched")}</p>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>
-                    <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
-                  </div>
-                  {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
-                </div>
-              )}
-              {status.order.items && <ul className="mt-2 flex flex-col gap-1 text-sm text-muted-foreground">
-                {status.order.items.map((i) => (
-                  <li key={i.id} className="flex justify-between gap-3">
-                    <span>
-                      {i.quantity} × {i.nameSnapshot}
-                    </span>
-                    <span>{Object.hasOwn(ITEM_STATUS_LABEL, i.status) ? t(ITEM_STATUS_LABEL[i.status]) : i.status}</span>
-                  </li>
-                ))}
-              </ul>}
-            </div>
-          )}
+          {orderStatusCard}
           <div className="flex gap-3">
             <Button
               variant="outline"
