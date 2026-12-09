@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { Auth, BranchAccessService } from '../../common';
+import { Auth } from '../../common/decorators/auth.decorator';
+import { BranchAccessService } from '../../common/services/branch-access.service';
 import { TiffinService } from './tiffin.service';
 
 @Controller('tiffin')

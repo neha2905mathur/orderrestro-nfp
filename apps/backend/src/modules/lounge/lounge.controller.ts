@@ -1,7 +1,8 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Auth, BranchAccessService } from '../../common';
+import { Auth } from '../../common/decorators/auth.decorator';
+import { BranchAccessService } from '../../common/services/branch-access.service';
 import { LoungeService } from './lounge.service';
 
 @ApiTags('lounge')
