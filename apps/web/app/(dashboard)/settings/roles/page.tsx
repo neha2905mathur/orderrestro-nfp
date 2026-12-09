@@ -92,13 +92,13 @@ export default function RolesPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">{t("{count} granted", { count: role.permissions.length })}</TableCell>
                   <TableCell className="text-right">
-                    {role.isSystem ? (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    ) : (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => setEditingRole(role)}>
-                          {t("Edit")}
-                        </Button>
+                    {/* Seeded roles are editable (the backend allows it) so the owner can
+                        tune what each staff type may do; only custom roles can be deleted. */}
+                    <div className="flex items-center justify-end gap-1">
+                      <Button variant="ghost" size="sm" onClick={() => setEditingRole(role)}>
+                        {t("Edit")}
+                      </Button>
+                      {!role.isSystem && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -107,8 +107,8 @@ export default function RolesPage() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
