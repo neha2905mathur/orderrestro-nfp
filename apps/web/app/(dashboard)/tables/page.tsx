@@ -14,6 +14,7 @@ import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
+import { useMfgSettings } from "@/hooks/use-manufacturing";
 import { useCreateFloor, useFloors, type RestaurantTable } from "@/hooks/use-tables";
 
 // Small-restaurant layout: no floors, no drag plan. One hidden floor ("Main")
@@ -22,6 +23,7 @@ import { useCreateFloor, useFloors, type RestaurantTable } from "@/hooks/use-tab
 export default function TablesPage() {
   const { t: translate } = useI18n();
   const { branchId } = useBranch();
+  const mfgSettings = useMfgSettings(branchId);
   const { data: me } = useCurrentUser();
   const canManage = hasPermission(me?.user, "tables.manage");
   const floorsQuery = useFloors(branchId, true);
@@ -152,9 +154,13 @@ export default function TablesPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-6">
-            {!editMode && floors && <GuestCodesPanel branchId={branchId} floors={floors} />}
-          </div>
+          {/* Guest codes and the rotating table-screen QR only exist while the restaurant requires table
+              sessions. This restaurant orders straight from the permanent table QR, so the panel stays hidden. */}
+          {mfgSettings.data?.requireTableSession && (
+            <div className="flex flex-col gap-6">
+              {!editMode && floors && <GuestCodesPanel branchId={branchId} floors={floors} />}
+            </div>
+          )}
         </div>
       )}
 
