@@ -218,7 +218,9 @@ export class TablesService {
       data.posX = slot.posX;
       data.posY = slot.posY;
     }
-    const table = await this.prisma.table.create({ data });
+    const table = await this.prisma.table.create({
+      data: { ...data, qrToken: randomBytes(16).toString('hex') },
+    });
     this.realtime.emitToBranch(branchId, 'table.updated', table);
     return table;
   }
@@ -272,6 +274,7 @@ export class TablesService {
             height: dto.height ?? 80,
             posX: slots[index].posX,
             posY: slots[index].posY,
+            qrToken: randomBytes(16).toString('hex'),
           },
         }),
       ),
@@ -428,16 +431,15 @@ export class TablesService {
     return { deleted: dto.ids.length };
   }
 
+  // Table QRs are permanent by design: the owner prints them once and they
+  // must never change, so rotation is blocked here even though the old admin
+  // button is gone. A leaked QR is handled by hiding/recreating the table.
   async rotateQrToken(branchId: string, id: string) {
-    const table = await this.prisma.table.findFirst({
-      where: { id, floor: { branchId } },
-    });
-    if (!table) throw new NotFoundException('Table not found');
-
-    // opaque, unguessable token — not the table's own id, so a leaked QR
-    // image can't be used to enumerate other tables' ids/data
-    const qrToken = randomBytes(16).toString('hex');
-    return this.prisma.table.update({ where: { id }, data: { qrToken } });
+    void branchId;
+    void id;
+    throw new BadRequestException(
+      'Table QR codes never change and cannot be regenerated.',
+    );
   }
 
   private async assertFloorInBranch(branchId: string, floorId: string) {

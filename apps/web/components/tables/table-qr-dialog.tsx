@@ -2,11 +2,9 @@
 
 import { useI18n } from "@/lib/i18n/context";
 import { QRCodeSVG } from "qrcode.react";
-import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useRotateQrToken, type RestaurantTable } from "@/hooks/use-tables";
-import { ApiError } from "@/lib/api";
+import { type RestaurantTable } from "@/hooks/use-tables";
 
 export function TableQrDialog({
   table,
@@ -20,7 +18,6 @@ export function TableQrDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
-  const rotate = useRotateQrToken(branchId);
 
   const orderUrl =
     table.qrToken && typeof window !== "undefined"
@@ -56,22 +53,10 @@ export function TableQrDialog({
                 {t("Print")}
               </Button>
             )}
-            <Button
-              variant={orderUrl ? "outline" : "default"}
-              disabled={rotate.isPending}
-              onClick={() =>
-                rotate.mutate(table.id, {
-                  onError: (err) =>
-                    toast.error(err instanceof ApiError ? err.message : t("Could not generate QR code")),
-                })
-              }
-            >
-              {orderUrl ? t("Generate new code") : t("Generate QR code")}
-            </Button>
           </div>
           {orderUrl && (
             <p className="text-center text-xs text-muted-foreground">
-              {t("Generating a new code invalidates this one — reprint any table tents using it.")}
+              {t("This QR never changes — print it once and use it forever.")}
             </p>
           )}
         </div>

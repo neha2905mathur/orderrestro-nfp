@@ -8,7 +8,7 @@ import { PauseBadge } from "@/components/menu/pause-badge";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
-import { LoungeCard } from "@/components/order/lounge-card";
+import { TimePassCard } from "@/components/order/time-pass";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ModifierPickerDialog } from "@/components/pos/modifier-picker-dialog";
@@ -127,10 +127,14 @@ export default function PublicMenuPage({
   const aKey = `table-access:${qrToken}`;
   const [access, setAccess] = useState<string | null>(null);
   const grantRef = useRef<string | null>(null); // the newest grant, readable in the same tick it arrives (payment starts right after the order)
-  const [codeDraft, setCodeDraft] = useState("");
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [joining, setJoining] = useState(false);
   const [sessionMsg, setSessionMsg] = useState<string | null>(null);
+  // Lounge on the congratulations screen only, until the order is served.
+  const seenActiveOrder = useRef(false);
+  const [orderDone, setOrderDone] = useState(false);
+  // The congratulations screen opens when the kitchen ACCEPTS the order, not
+  // at checkout: until then the guest stays on the menu and sees "awaiting
+  // confirmation" in the order status card.
+  const [awaitingAccept, setAwaitingAccept] = useState<string | null>(null);
   const hdr = (): RequestInit => {
     const g = grantRef.current ?? grant;
     const headers: Record<string, string> = {};
@@ -150,21 +154,8 @@ export default function PublicMenuPage({
     }
     return false;
   };
-  const joinTable = async () => {
-    setJoining(true);
-    setCodeError(null);
-    try {
-      const r = await api.post<{ token: string }>(`/public/menu/${qrToken}/session`, { code: codeDraft });
-      try { sessionStorage.setItem(sKey, r.token); } catch { /* storage blocked: the grant lives in memory only */ }
-      grantRef.current = r.token;
-      setGrant(r.token);
-      setSessionMsg(null);
-      setCodeDraft("");
-    } catch (e) {
-      setCodeError(e instanceof ApiError ? e.message : "order.invalidCode");
-    }
-    setJoining(false);
-  };
+  // Table QRs open ordering directly: the QR token itself is the secret, so no
+  // staff code is ever needed. The code-entry box was removed at the owner's request.
   // A phone that scanned the rotating QR on the table screen arrives with ?j=<short-lived token>: trade it for this
   // phone's own grant, then take the token out of the address bar so it is not bookmarked or shared.
   const joinToken = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("j");
@@ -303,7 +294,9 @@ export default function PublicMenuPage({
         setAccess(null);
       }
       try { if ((order as { ratingToken?: string }).ratingToken) localStorage.setItem(`rating-token:${order.id}`, (order as { ratingToken?: string }).ratingToken!); } catch { /* storage blocked */ }
-      setPlaced(order);
+      seenActiveOrder.current = false;
+      setOrderDone(false);
+      setAwaitingAccept(order.orderNumber);
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
       if (request.payment === "ONLINE") await startOnlinePayment(order.id);
@@ -369,6 +362,23 @@ export default function PublicMenuPage({
     );
   }
 
+  // The Table Lounge lives on the congratulations screen only, from order
+  // confirmation until the order is served — not on the menu page.
+  useEffect(() => {
+    if (status?.order) seenActiveOrder.current = true;
+    if (awaitingAccept && !placed && status?.order && status.order.acceptance !== "PENDING") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- acceptance arrives from the polling query, not from render
+      setPlaced({ orderNumber: awaitingAccept });
+      setAwaitingAccept(null);
+      return;
+    }
+    if (!placed) return;
+    if (status?.order?.kitchen === "SERVED" || (seenActiveOrder.current && !status?.order)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal order state arrives from the polling query, not from render
+      setOrderDone(true);
+    }
+  }, [status, placed, awaitingAccept]);
+
   if (placed) {
     return (
       <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
@@ -388,6 +398,11 @@ export default function PublicMenuPage({
         <p className="text-xs text-muted-foreground">
           {t("order.orderNumberSent", { number: placed.orderNumber })}
         </p>
+        {!orderDone && (
+          <div className="mt-4 w-full max-w-lg text-left">
+            <TimePassCard qrToken={qrToken} />
+          </div>
+        )}
         <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
           {t("order.orderMore")}
         </Button>
@@ -580,27 +595,6 @@ export default function PublicMenuPage({
         )}
       </main>
 
-      {data?.session?.required && !grant && access && (
-        <p className="mx-auto max-w-lg px-5 pt-4 text-sm text-muted-foreground" data-testid="tap-verified">{t("order.verified")}</p>
-      )}
-
-      {data?.session?.required && !grant && !access && (
-        <section aria-label={t("order.code")} className="mx-auto max-w-lg px-5 pt-4">
-          <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4">
-            <h2 className="text-base font-semibold text-foreground">{t("order.scanTitle")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t("order.scanHint")}</p>
-            {scanMsg && <p role="alert" className="mt-2 text-sm text-destructive">{t(scanMsg)}</p>}
-            {sessionMsg && <p role="alert" className="mt-2 text-sm text-destructive">{t(sessionMsg)}</p>}
-            <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (codeDraft.trim().length >= 6) void joinTable(); }}>
-              <label className="sr-only" htmlFor="table-code">{t("order.code")}</label>
-              <input id="table-code" value={codeDraft} onChange={(e) => setCodeDraft(e.target.value.toUpperCase())} maxLength={8} autoCapitalize="characters" autoComplete="off" spellCheck={false} inputMode="text" className="h-12 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 text-center text-xl font-semibold uppercase tracking-[0.3em]" placeholder="ABC234" />
-              <Button type="submit" className="h-12" disabled={joining || codeDraft.trim().length < 6}>{joining ? t("order.checking") : t("order.join")}</Button>
-            </form>
-            {codeError && <p role="alert" className="mt-2 text-sm text-destructive">{t(codeError)}</p>}
-          </div>
-        </section>
-      )}
-
       {status && (status.order || status.openRequests.length > 0 || data) && (
         <section className="mx-auto max-w-lg px-5 pb-6">
           {status.order && (
@@ -690,8 +684,6 @@ export default function PublicMenuPage({
           addLine(pickerItem, ids, label, extra);
         }}
       />
-
-      <LoungeCard qrToken={qrToken} />
 
       <footer className="border-t border-border px-5 py-6 text-center text-xs text-muted-foreground">
         {data?.taxMode === "EXCLUSIVE"
