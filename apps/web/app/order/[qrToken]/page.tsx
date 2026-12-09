@@ -470,7 +470,7 @@ export default function PublicMenuPage({
           <ul className="mb-4 flex flex-col gap-2 rounded-2xl border border-border p-4 text-sm">
             {cart.map((l) => (
               <li key={l.key} className="flex justify-between gap-3">
-                <span>{l.quantity} × {l.label}</span>
+                <span>{l.quantity} × {data?.categories.flatMap((c) => c.items).find((i) => i.id === l.menuItemId)?.name ?? ""}{l.label ? ` (${l.label})` : ""}</span>
                 <span>{formatPrice(l.unitPrice * l.quantity)}</span>
               </li>
             ))}
