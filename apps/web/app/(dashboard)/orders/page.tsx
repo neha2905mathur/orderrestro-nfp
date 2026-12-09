@@ -2,10 +2,10 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { type Translate, useI18n } from "@/lib/i18n/context";
-import { Clock, Trash2, X } from "lucide-react";
+import { Clock, PackageCheck, Trash2, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { ScanOrderInput } from "@/components/orders/scan-order-input";
 import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
 import { ExportOrdersButton, ImportOrdersDialog } from "@/components/orders/orders-import-export";
@@ -25,6 +25,7 @@ import {
   type OrderChannel,
   type OrderTab,
 } from "@/hooks/use-orders";
+import { useKdsTickets, useUpdateKotStatus } from "@/hooks/use-kds";
 import { openEntity } from "@/lib/entity-events";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +83,35 @@ function OrdersView() {
   const { data: orders, isLoading } = useManagedOrders(branchId, tab, filter.channel, filter.type, hist);
   const { data: pendingOrders } = useManagedOrders(branchId, "pending");
   const pendingCount = pendingOrders?.length ?? 0;
+
+  // Kitchen handover: tickets the kitchen marked Ready, grouped per order.
+  // An order lands here only when every active ticket for it is Ready, and
+  // leaves when the front desk marks it delivered (the tickets' Served step).
+  const { data: kdsTickets } = useKdsTickets(branchId, "", tab === "active");
+  const updateKot = useUpdateKotStatus(branchId);
+  const readyOrders = useMemo(() => {
+    if (tab !== "active" || !kdsTickets) return [];
+    const byOrder = new Map<string, typeof kdsTickets>();
+    for (const ticket of kdsTickets) {
+      const list = byOrder.get(ticket.orderId) ?? [];
+      list.push(ticket);
+      byOrder.set(ticket.orderId, list);
+    }
+    return [...byOrder.values()]
+      .filter((tickets) => tickets.every((tk) => tk.status === "READY"))
+      .map((tickets) => ({
+        orderId: tickets[0].orderId,
+        orderNumber: tickets[0].order.orderNumber,
+        where: tickets[0].order.table
+          ? `${tickets[0].order.table.name ?? `Table ${tickets[0].order.table.number}`}`
+          : (tickets[0].order.guestName ?? tickets[0].order.orderNumber),
+        summary: tickets
+          .flatMap((tk) => tk.items)
+          .map((i) => `${i.orderItem.quantity}× ${i.orderItem.nameSnapshot}`)
+          .join(", "),
+        tickets,
+      }));
+  }, [kdsTickets, tab]);
 
   // Admin-only multi-select delete of finished transactions (History tab).
   const { data: me } = useCurrentUser();
@@ -171,6 +201,40 @@ function OrdersView() {
       {selectable && finished.length > 0 && (
         <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
           <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={translate("Select all transactions")} />{translate("Select all {count}", { count: finished.length })}</label>
+      )}
+
+      {tab === "active" && readyOrders.length > 0 && (
+        <Card className="flex flex-col gap-2 border-green-600/40 bg-green-600/5 p-4">
+          <p className="text-sm font-semibold text-foreground">{translate("Ready orders")}</p>
+          <p className="text-xs text-muted-foreground">
+            {translate("The kitchen has these ready. Mark them delivered once handed over.")}
+          </p>
+          {readyOrders.map((g) => (
+            <div key={g.orderId} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">
+                  #{g.orderNumber} · {g.where}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">{g.summary}</p>
+              </div>
+              <Button
+                size="sm"
+                className="shrink-0"
+                disabled={updateKot.isPending}
+                onClick={async () => {
+                  try {
+                    await Promise.all(g.tickets.map((tk) => updateKot.mutateAsync({ id: tk.id, status: "SERVED" })));
+                    queryClient.invalidateQueries({ queryKey: ["orders"] });
+                  } catch {
+                    // The kds refetch (onSettled) shows where the ticket really is.
+                  }
+                }}
+              >
+                <PackageCheck className="mr-1.5 h-4 w-4" aria-hidden /> {translate("Mark delivered")}
+              </Button>
+            </div>
+          ))}
+        </Card>
       )}
 
       <Card className="flex flex-col divide-y divide-border p-2">

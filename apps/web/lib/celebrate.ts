@@ -89,3 +89,41 @@ export function playPaymentReceived(amountText?: string) {
     // Speech is a nicety only.
   }
 }
+
+// Order-cancelled alert for the guest's phone: two low falling buzzes, the
+// opposite of the success chime, so a cancelled order is noticed even from a
+// pocket. Same Web Audio approach, same silent fallback when audio is blocked.
+export function playWarningSound() {
+  if (typeof window === "undefined") return;
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return;
+
+  try {
+    const ctx = new Ctx();
+    const notes: [frequency: number, start: number, duration: number][] = [
+      [220, 0, 0.3],
+      [164.8, 0.32, 0.42],
+    ];
+
+    notes.forEach(([frequency, start, duration]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = frequency;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      const t0 = ctx.currentTime + start;
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(0.12, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+
+      osc.start(t0);
+      osc.stop(t0 + duration + 0.02);
+    });
+
+    setTimeout(() => ctx.close(), 900);
+  } catch {
+    // Audio blocked — the red screen still tells the guest.
+  }
+}

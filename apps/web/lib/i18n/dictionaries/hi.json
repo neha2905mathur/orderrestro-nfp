@@ -459,5 +459,15 @@
   "order.payPhoneDesc": "अपने फ़ोन पर UPI, कार्ड आदि",
   "order.portionHalf": "हाफ",
   "order.portionFull": "फुल",
-  "order.portionSize": "पोर्शन साइज़"
+  "order.portionSize": "पोर्शन साइज़",
+  "order.moreOptions": "और विकल्प",
+  "order.darkMode": "डार्क मोड",
+  "order.lightMode": "लाइट मोड",
+  "order.congrats": "बधाई हो!",
+  "order.eta45": "करीब 45 मिनट में तैयार · लगभग {time}",
+  "order.progressLabel": "ऑर्डर की प्रगति",
+  "order.cancelledTitle": "ऑर्डर कैंसल हो गया",
+  "order.cancelledDesc": "माफ़ कीजिए, किचन यह ऑर्डर नहीं ले सका. कृपया स्टाफ़ से बात करें.",
+  "order.orderAgain": "फिर से ऑर्डर करें",
+  "order.waitForCurrent": "आपका ऑर्डर #{number} रास्ते में है. डिलीवर होने के बाद ही नया ऑर्डर कर सकते हैं."
 }

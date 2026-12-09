@@ -40,6 +40,7 @@ export class KdsService {
             guestName: true,
             notes: true,
             channel: true,
+            payIntent: true,
             customer: { select: { name: true, phone: true } },
           },
         },

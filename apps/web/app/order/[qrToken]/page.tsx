@@ -2,8 +2,9 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { Banknote, BellRing, CheckCircle2, Minus, Plus, Receipt, Smartphone, UtensilsCrossed } from "lucide-react";
+import { Banknote, BellRing, CheckCircle2, ChefHat, Clock, Minus, MoreVertical, Moon, Plus, Receipt, Smartphone, Sun, UtensilsCrossed, XCircle } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
+import { useTheme } from "next-themes";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
@@ -20,7 +21,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
 import { api, ApiError } from "@/lib/api";
-import { playSuccessChime, vibrateSuccess } from "@/lib/celebrate";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { playSuccessChime, playWarningSound, vibrateSuccess } from "@/lib/celebrate";
 import { formatCurrency } from "@/lib/format";
 import { toInclusivePrice } from "@/lib/pricing-preview";
 import { uuid } from "@/lib/uuid";
@@ -105,6 +107,33 @@ interface PublicMenuResponse {
   session?: { required: boolean };
 }
 
+// Customer pages get the light-first green look: these custom properties turn
+// every primary-colored element (buttons, chips, the selected payment card)
+// green without touching the staff dashboard theme.
+const GREEN_ACCENT = "[--primary:#16A34A] [--primary-hover:#15803D] dark:[--primary:#22C55E] dark:[--primary-hover:#16A34A]";
+
+// Three-dot menu on the customer page: dark/light choice, kept by next-themes.
+function CustomerOptionsMenu() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const { t } = useI18n();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={t("order.moreOptions")}
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+      >
+        <MoreVertical className="h-4 w-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
+          {resolvedTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {resolvedTheme === "dark" ? t("order.lightMode") : t("order.darkMode")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export default function PublicMenuPage({
   params,
 }: {
@@ -116,7 +145,7 @@ export default function PublicMenuPage({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
   const queryClient = useQueryClient();
-  const [placed, setPlaced] = useState<{ orderNumber: string } | null>(null);
+  const [placed, setPlaced] = useState<{ orderNumber: string; at: number } | null>(null);
   const [guestName, setGuestName] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
@@ -141,6 +170,10 @@ export default function PublicMenuPage({
   // at checkout: until then the guest stays on the menu and sees "awaiting
   // confirmation" in the order status card.
   const [awaitingAccept, setAwaitingAccept] = useState<string | null>(null);
+  // A cancelled order gets a full red screen with a warning sound; the guest
+  // dismisses it once, and it stays dismissed for that order.
+  const [ackedCancelId, setAckedCancelId] = useState<string | null>(null);
+  const cancelSoundPlayed = useRef(false);
   const hdr = (orderId?: string): RequestInit => {
     const g = grantRef.current ?? grant;
     const headers: Record<string, string> = {};
@@ -254,6 +287,24 @@ export default function PublicMenuPage({
     enabled: !!data,
   });
 
+  const cancelledOrder =
+    status?.order && (status.order.status === "CANCELLED" || status.order.acceptance === "REJECTED")
+      ? status.order
+      : null;
+  const showCancelled = !!cancelledOrder && cancelledOrder.id !== ackedCancelId;
+  // One live order per table: until it is delivered (served), this phone
+  // cannot place another one.
+  const activeOrder = status?.order && !cancelledOrder && status.order.kitchen !== "SERVED" ? status.order : null;
+
+  useEffect(() => {
+    if (showCancelled && !cancelSoundPlayed.current) {
+      cancelSoundPlayed.current = true;
+      playWarningSound();
+      try { navigator.vibrate?.([120, 60, 120]); } catch { /* no haptics */ }
+    }
+    if (!showCancelled) cancelSoundPlayed.current = false;
+  }, [showCancelled]);
+
   const requestService = useMutation({
     mutationFn: (type: "WAITER" | "BILL") => api.post(`/public/menu/${qrToken}/request`, { type }, hdr()),
     onError: (e) => { lostSession(e); },
@@ -305,7 +356,7 @@ export default function PublicMenuPage({
       try { if ((order as { ratingToken?: string }).ratingToken) localStorage.setItem(`rating-token:${order.id}`, (order as { ratingToken?: string }).ratingToken!); } catch { /* storage blocked */ }
       seenActiveOrder.current = false;
       setOrderDone(false);
-      setPlaced({ orderNumber: order.orderNumber });
+      setPlaced({ orderNumber: order.orderNumber, at: Date.now() });
       setCheckingOut(false);
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
@@ -335,7 +386,7 @@ export default function PublicMenuPage({
     cart.filter((l) => l.menuItemId === itemId).reduce((sum, l) => sum + l.quantity, 0);
 
   const addLine = (item: PublicMenuItem, modifierIds: string[], label: string, extra: number, portion: "HALF" | "FULL") => {
-    if (pauseLabels.has(item.id)) return;
+    if (pauseLabels.has(item.id) || activeOrder) return;
     const key = `${item.id}:${portion}:${[...modifierIds].sort().join(",")}`;
     setCart((prev) => {
       const existing = prev.find((l) => l.key === key);
@@ -362,7 +413,7 @@ export default function PublicMenuPage({
 
   if (error && (!data || (error instanceof ApiError && error.status === 404))) {
     return (
-      <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col items-center justify-center gap-2 bg-background px-6 text-center">
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-2 bg-background px-6 text-center ${GREEN_ACCENT}`}>
         <UtensilsCrossed className="h-10 w-10 text-muted-foreground" />
         <p className="text-lg font-medium text-foreground">{t("order.qrNotRecognized")}</p>
         <p className="text-sm text-muted-foreground">
@@ -379,7 +430,7 @@ export default function PublicMenuPage({
     if (status?.order && sameOrder) seenActiveOrder.current = true;
     if (awaitingAccept && !placed && status?.order && status.order.acceptance !== "PENDING") {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- acceptance arrives from the polling query, not from render
-      setPlaced({ orderNumber: awaitingAccept });
+      setPlaced({ orderNumber: awaitingAccept, at: Date.now() });
       setAwaitingAccept(null);
       return;
     }
@@ -438,43 +489,111 @@ export default function PublicMenuPage({
         </div>
   ) : null;
 
-  if (placed) {
+  // Cancelled order: full red screen with a warning sound, until the guest
+  // dismisses it (per order - a fresh order shows it again if cancelled too).
+  if (showCancelled) {
     return (
-      <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-6 text-center">
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-red-600 px-6 text-center text-white ${GREEN_ACCENT}`}>
+        <div role="alert" aria-live="assertive" className="flex flex-col items-center gap-4">
+          <XCircle className="h-16 w-16" aria-hidden />
+          <p className="text-2xl font-bold">{t("order.cancelledTitle")}</p>
+          {cancelledOrder?.orderNumber && (
+            <p className="text-sm opacity-90">{t("order.orderNumber", { number: cancelledOrder.orderNumber })}</p>
+          )}
+          <p className="max-w-sm text-sm opacity-90">{t("order.cancelledDesc")}</p>
+          <Button
+            variant="outline"
+            className="mt-2 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white"
+            onClick={() => {
+              if (cancelledOrder) setAckedCancelId(cancelledOrder.id);
+              setPlaced(null);
+              setOrderDone(false);
+            }}
+          >
+            {t("order.orderAgain")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (placed) {
+    // Full green congratulations screen with the 45-minute timeline and the
+    // Time pass games inside it, live until the order is served.
+    const kitchenStage = status?.order?.kitchen;
+    const stageIdx = kitchenStage === "PREPARING" ? 1 : kitchenStage === "READY" ? 2 : kitchenStage === "SERVED" ? 3 : 0;
+    const eta = new Date(placed.at + 45 * 60 * 1000);
+    const etaTime = eta.toLocaleTimeString(LOCALE_TAGS[locale], { hour: "2-digit", minute: "2-digit" });
+    const stages = [
+      { icon: CheckCircle2, label: t("order.received") },
+      { icon: ChefHat, label: t("order.preparing") },
+      { icon: BellRing, label: t("order.ready") },
+      { icon: UtensilsCrossed, label: t("order.served") },
+    ];
+    return (
+      <div lang={LOCALE_TAGS[locale]} className={`min-h-screen bg-gradient-to-b from-green-600 via-green-700 to-green-800 px-6 py-10 text-white ${GREEN_ACCENT}`}>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
           {t("order.orderPlacedAnnouncement", { number: placed.orderNumber })}
         </div>
-        <div className="relative flex h-10 w-10 items-center justify-center">
-          <PopBurst />
-          <CheckCircle2 className="h-10 w-10 text-success" />
-        </div>
-        <p className="text-lg font-medium text-foreground">
-          {t("order.thankYouName", { name: guestName })}
-        </p>
-        <p className="text-sm text-muted-foreground">
-          {t("order.thanksMessage", { branch: data?.branchName ?? t("order.theKitchen") })}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {t("order.orderNumberSent", { number: placed.orderNumber })}
-        </p>
-        {orderStatusCard && status?.order && !status.order.paid && status.order.payIntent === "ONLINE" && (
-          <div className="mt-2 w-full max-w-lg text-left">{orderStatusCard}</div>
-        )}
-        {!orderDone && (
-          <div className="mt-2 w-full max-w-lg text-left">
-            <TimePassCard qrToken={qrToken} />
+        <div className="mx-auto flex max-w-lg flex-col items-center gap-3 text-center">
+          <div className="relative flex h-16 w-16 items-center justify-center">
+            <PopBurst />
+            <CheckCircle2 className="h-16 w-16" aria-hidden />
           </div>
-        )}
-        <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
-          {t("order.orderMore")}
-        </Button>
+          <p className="text-3xl font-bold tracking-tight">{t("order.congrats")}</p>
+          <p className="text-base opacity-95">
+            {t("order.thankYouName", { name: guestName })}
+          </p>
+          <p className="text-sm opacity-90">
+            {t("order.thanksMessage", { branch: data?.branchName ?? t("order.theKitchen") })}
+          </p>
+          <p className="text-xs opacity-80">
+            {t("order.orderNumberSent", { number: placed.orderNumber })}
+          </p>
+
+          <div className="mt-3 flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-medium">
+            <Clock className="h-4 w-4" aria-hidden />
+            <span>{t("order.eta45", { time: etaTime })}</span>
+          </div>
+
+          <ol className="mt-4 flex w-full items-start" aria-label={t("order.progressLabel")}>
+            {stages.map((stage, i) => {
+              const Icon = stage.icon;
+              const reached = i <= stageIdx;
+              return (
+                <li key={stage.label} className="flex flex-1 flex-col items-center gap-1.5">
+                  <div className="flex w-full items-center">
+                    <span className={`h-0.5 flex-1 ${i === 0 ? "bg-transparent" : i <= stageIdx ? "bg-white" : "bg-white/30"}`} aria-hidden />
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${reached ? "border-white bg-white text-green-700" : "border-white/40 text-white/50"}`}>
+                      <Icon className="h-4.5 w-4.5" aria-hidden />
+                    </span>
+                    <span className={`h-0.5 flex-1 ${i === stages.length - 1 ? "bg-transparent" : i < stageIdx ? "bg-white" : "bg-white/30"}`} aria-hidden />
+                  </div>
+                  <span className={`text-[11px] leading-tight ${reached ? "font-semibold" : "text-white/60"}`}>{stage.label}</span>
+                </li>
+              );
+            })}
+          </ol>
+
+          {orderStatusCard && status?.order && !status.order.paid && status.order.payIntent === "ONLINE" && (
+            <div className="mt-3 w-full rounded-2xl bg-card p-3 text-left">{orderStatusCard}</div>
+          )}
+          {!orderDone && (
+            <div className="mt-3 w-full text-left">
+              <TimePassCard qrToken={qrToken} />
+            </div>
+          )}
+          <Button variant="outline" className="mt-3 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setPlaced(null)}>
+            {t("order.orderMore")}
+          </Button>
+        </div>
       </div>
     );
   }
 
   if (checkingOut && cartCount > 0) {
     return (
-      <div lang={LOCALE_TAGS[locale]} className="flex min-h-screen flex-col bg-background">
+      <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col bg-background ${GREEN_ACCENT}`}>
         <div className="mx-auto w-full max-w-lg flex-1 px-5 py-6">
           <button type="button" className="mb-4 text-sm text-muted-foreground underline" onClick={() => setCheckingOut(false)}>← Back to menu</button>
           <h1 className="mb-1 text-xl font-semibold text-foreground">Checkout</h1>
@@ -519,7 +638,7 @@ export default function PublicMenuPage({
           <div className="mx-auto flex max-w-lg items-center gap-3">
             <Button
               className="h-12 flex-1"
-              disabled={blockedByPause || placeOrder.isPending || (!!data?.session?.required && !grant && !access)}
+              disabled={blockedByPause || placeOrder.isPending || !!activeOrder || (!!data?.session?.required && !grant && !access)}
               onClick={() => placeOrder.mutate(orderRequest)}
             >
               {placeOrder.isPending
@@ -541,8 +660,9 @@ export default function PublicMenuPage({
 
   if (!guestName) {
     return (
-      <div lang={LOCALE_TAGS[locale]} className="relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <div className="absolute right-4 top-4">
+      <div lang={LOCALE_TAGS[locale]} className={`relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
+        <div className="absolute right-4 top-4 flex items-center gap-1.5">
+          <CustomerOptionsMenu />
           <LanguageSwitcher compact />
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
@@ -584,9 +704,10 @@ export default function PublicMenuPage({
   }
 
   return (
-    <div lang={LOCALE_TAGS[locale]} className="relative min-h-screen bg-background pb-24">
+    <div lang={LOCALE_TAGS[locale]} className={`relative min-h-screen bg-background pb-24 ${GREEN_ACCENT}`}>
       <header className="border-b border-border bg-gradient-to-b from-primary/10 to-transparent px-5 pb-6 pt-8 text-center">
-        <div className="absolute right-4 top-4">
+        <div className="absolute right-4 top-4 flex items-center gap-1.5">
+          <CustomerOptionsMenu />
           <LanguageSwitcher compact />
         </div>
         {isLoading ? (
@@ -621,6 +742,11 @@ export default function PublicMenuPage({
       )}
 
       <main className="mx-auto max-w-lg px-5 py-6">
+        {activeOrder && (
+          <p role="status" className="mb-4 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm font-medium text-foreground">
+            {t("order.waitForCurrent", { number: activeOrder.orderNumber ?? "" })}
+          </p>
+        )}
         {isLoading ? (
           <div className="flex flex-col gap-4">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -713,7 +839,7 @@ export default function PublicMenuPage({
                               className="h-8 w-8 rounded-full"
                               aria-label={t("order.increase", { name: item.name })}
                               onClick={() => handleAdd(item)}
-                              disabled={pauseLabels.has(item.id)}
+                              disabled={pauseLabels.has(item.id) || !!activeOrder}
                             >
                               <Plus className="h-3 w-3" />
                             </Button>
@@ -724,7 +850,7 @@ export default function PublicMenuPage({
                             className="h-9 shrink-0 rounded-full px-4"
                             aria-label={`${t("order.add")} ${item.name}`}
                             onClick={() => handleAdd(item)}
-                            disabled={pauseLabels.has(item.id)}
+                            disabled={pauseLabels.has(item.id) || !!activeOrder}
                           >
                             {t("order.add")}
                           </Button>
@@ -790,7 +916,7 @@ export default function PublicMenuPage({
           : t("order.pricesIncludeTax")}
       </footer>
 
-      {cartCount > 0 && (
+      {cartCount > 0 && !activeOrder && (
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background px-5 py-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           <div className="mx-auto flex max-w-lg items-center gap-3">
             <Button className="h-12 flex-1" onClick={() => setCheckingOut(true)}>

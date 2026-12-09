@@ -459,5 +459,15 @@
   "order.payPhoneDesc": "UPI, cards and more on your phone",
   "order.portionHalf": "Half",
   "order.portionFull": "Full",
-  "order.portionSize": "Portion size"
+  "order.portionSize": "Portion size",
+  "order.moreOptions": "More options",
+  "order.darkMode": "Dark mode",
+  "order.lightMode": "Light mode",
+  "order.congrats": "Congratulations!",
+  "order.eta45": "Ready in about 45 min · around {time}",
+  "order.progressLabel": "Order progress",
+  "order.cancelledTitle": "Order cancelled",
+  "order.cancelledDesc": "Sorry, the kitchen could not take this order. Please talk to the staff.",
+  "order.orderAgain": "Order again",
+  "order.waitForCurrent": "Your order #{number} is on the way. You can place a new order after it is delivered."
 }

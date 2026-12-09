@@ -26,6 +26,7 @@ export interface KotTicket {
     orderNumber: string;
     type: string;
     channel: "STAFF" | "ONLINE";
+    payIntent?: "CASH" | "ONLINE" | null;
     notes: string | null;
     table: { number: string; name: string | null } | null;
     guestName: string | null;
