@@ -2,7 +2,7 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { BellRing, CheckCircle2, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import { Banknote, BellRing, CheckCircle2, Minus, Plus, Receipt, Smartphone, UtensilsCrossed } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
@@ -33,6 +33,7 @@ interface PublicMenuItem {
   imageUrl: string | null;
   customerPhotos?: string[];
   price: string;
+  halfPrice: string | null;
   taxRatePercent: string;
   pausedUntil: string | null;
   isVeg: boolean;
@@ -57,6 +58,8 @@ interface CartLine {
   label: string;
   unitPrice: number;
   quantity: number;
+  portion: "HALF" | "FULL";
+  hasHalf: boolean;
 }
 
 interface PublicStatus {
@@ -117,6 +120,8 @@ export default function PublicMenuPage({
   const [guestName, setGuestName] = useState("");
   const [checkingOut, setCheckingOut] = useState(false);
   const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
+  // Half/Full choice per menu item that offers both sizes.
+  const [portionPick, setPortionPick] = useState<Record<string, "HALF" | "FULL">>({});
   const [payError, setPayError] = useState<string | null>(null);
   // One key per basket + payment choice, kept across retries so a double tap or a dropped connection cannot make a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -233,9 +238,9 @@ export default function PublicMenuPage({
   const pauseLabels = useMenuPauseLabels(menuItems, data?.timezone);
   const hasPaused = cart.some((line) => pauseLabels.has(line.menuItemId));
   const formatPrice = (amount: number | string) => formatCurrency(amount, data?.currency, LOCALE_TAGS[locale]);
-  const displayPrice = (item: PublicMenuItem, extra = 0) =>
+  const displayPrice = (item: PublicMenuItem, extra = 0, portion?: "HALF" | "FULL") =>
     toInclusivePrice(
-      Number(item.price) + extra,
+      Number(portion === "HALF" && item.halfPrice != null ? item.halfPrice : item.price) + extra,
       Number(item.taxRatePercent ?? 0),
       data?.taxMode ?? "INCLUSIVE",
     );
@@ -273,7 +278,7 @@ export default function PublicMenuPage({
     onError: (e) => setPayError(e instanceof ApiError ? e.message : "order.changeFailed"),
   });
 
-  const items = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, modifierIds: l.modifierIds }));
+  const items = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, modifierIds: l.modifierIds, portion: l.portion }));
   const orderRequest = { items, payment: payChoice, guestName };
   const placeOrder = useMutation({
     mutationFn: (body: typeof orderRequest) => {
@@ -329,21 +334,21 @@ export default function PublicMenuPage({
   const quantityOfItem = (itemId: string) =>
     cart.filter((l) => l.menuItemId === itemId).reduce((sum, l) => sum + l.quantity, 0);
 
-  const addLine = (item: PublicMenuItem, modifierIds: string[], label: string, extra: number) => {
+  const addLine = (item: PublicMenuItem, modifierIds: string[], label: string, extra: number, portion: "HALF" | "FULL") => {
     if (pauseLabels.has(item.id)) return;
-    const key = `${item.id}:${[...modifierIds].sort().join(",")}`;
+    const key = `${item.id}:${portion}:${[...modifierIds].sort().join(",")}`;
     setCart((prev) => {
       const existing = prev.find((l) => l.key === key);
       if (existing) return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
       return [
         ...prev,
-        { key, menuItemId: item.id, modifierIds, label, unitPrice: displayPrice(item, extra), quantity: 1 },
+        { key, menuItemId: item.id, modifierIds, label, unitPrice: displayPrice(item, extra, portion), quantity: 1, portion, hasHalf: item.halfPrice != null },
       ];
     });
   };
   const handleAdd = (item: PublicMenuItem) => {
     if (item.modifierGroups.length > 0) setPickerItem(item);
-    else addLine(item, [], "", 0);
+    else addLine(item, [], "", 0, portionPick[item.id] ?? "FULL");
   };
   const removeOne = (itemId: string) =>
     setCart((prev) => {
@@ -477,25 +482,35 @@ export default function PublicMenuPage({
           <ul className="mb-4 flex flex-col gap-2 rounded-2xl border border-border p-4 text-sm">
             {cart.map((l) => (
               <li key={l.key} className="flex justify-between gap-3">
-                <span>{l.quantity} × {data?.categories.flatMap((c) => c.items).find((i) => i.id === l.menuItemId)?.name ?? ""}{l.label ? ` (${l.label})` : ""}</span>
+                <span>{l.quantity} × {data?.categories.flatMap((c) => c.items).find((i) => i.id === l.menuItemId)?.name ?? ""}{l.hasHalf ? ` (${t(l.portion === "HALF" ? "order.portionHalf" : "order.portionFull")})` : ""}{l.label ? ` (${l.label})` : ""}</span>
                 <span>{formatPrice(l.unitPrice * l.quantity)}</span>
               </li>
             ))}
             <li className="mt-1 flex justify-between border-t border-border pt-2 font-semibold"><span>Total</span><span>{formatPrice(cartTotal)}</span></li>
           </ul>
+          {data?.payments?.online ? (
+            <fieldset aria-label={t("order.howPay")}>
+              <legend className="mb-2 text-sm font-medium text-foreground">{t("order.howPay")}</legend>
+              <div className="grid grid-cols-2 gap-3">
+                {([["CASH", "order.payCounter", "order.payCounterDesc", Banknote], ["ONLINE", "order.payPhone", "order.payPhoneDesc", Smartphone]] as const).map(([v, label, desc, Icon]) => (
+                  <label key={v} className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-2 px-3 py-5 text-center transition-colors ${payChoice === v ? "border-primary bg-primary/10" : "border-border bg-card"}`}>
+                    <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
+                    <Icon className={`h-9 w-9 ${payChoice === v ? "text-primary" : "text-muted-foreground"}`} aria-hidden />
+                    <span className={`text-sm ${payChoice === v ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{t(label)}</span>
+                    <span className="text-xs leading-snug text-muted-foreground">{t(desc)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <div className="flex flex-col items-center gap-1.5 rounded-2xl border border-border bg-card px-3 py-5 text-center">
+              <Banknote className="h-9 w-9 text-primary" aria-hidden />
+              <span className="text-sm font-semibold text-foreground">{t("order.payCounter")}</span>
+              <span className="text-xs text-muted-foreground">{t("order.willPayCounter")}</span>
+            </div>
+          )}
         </div>
         <div className="border-t border-border bg-background px-5 py-4">
-          {data?.payments?.online && (
-            <fieldset className="mx-auto mb-3 flex max-w-lg gap-2" aria-label={t("order.howPay")}>
-              {([["CASH", "order.payCounter"], ["ONLINE", "order.payPhone"]] as const).map(([v, label]) => (
-                <label key={v} className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-center text-sm ${payChoice === v ? "border-primary bg-primary/10 font-medium" : "border-border"}`}>
-                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
-                  {t(label)}
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {!data?.payments?.online && <p className="mx-auto mb-2 max-w-lg text-center text-xs text-muted-foreground">{t("order.willPayCounter")}</p>}
           <div className="mx-auto mb-3 max-w-lg"><AllergenSummary compact information={combineAllergenSummaries(cart.flatMap(line => {
             const item = data?.categories.flatMap(c => c.items).find(i => i.id === line.menuItemId);
             return [item?.allergenInformation, ...line.modifierIds.map(id => item?.modifierGroups.flatMap(g => g.modifierGroup.modifiers).find(m => m.id === id)?.allergenInformation)];
@@ -640,9 +655,25 @@ export default function PublicMenuPage({
                                 {item.description}
                               </p>
                             )}
-                            <span className="mt-1.5 block text-[15px] font-bold tabular-nums text-foreground">
-                              {formatPrice(displayPrice(item))}
-                            </span>
+                            {item.halfPrice != null ? (
+                              <div className="mt-1.5 grid w-44 grid-cols-2 gap-1 rounded-xl border border-border p-1" role="group" aria-label={t("order.portionSize")}>
+                                {(["HALF", "FULL"] as const).map((p) => (
+                                  <button
+                                    key={p}
+                                    type="button"
+                                    aria-pressed={(portionPick[item.id] ?? "FULL") === p}
+                                    onClick={() => setPortionPick((prev) => ({ ...prev, [item.id]: p }))}
+                                    className={`rounded-lg px-2 py-1 text-xs font-medium tabular-nums ${(portionPick[item.id] ?? "FULL") === p ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+                                  >
+                                    {t(p === "HALF" ? "order.portionHalf" : "order.portionFull")} {formatPrice(displayPrice(item, 0, p))}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="mt-1.5 block text-[15px] font-bold tabular-nums text-foreground">
+                                {formatPrice(displayPrice(item))}
+                              </span>
+                            )}
                             {item.customerPhotos && item.customerPhotos.length > 0 && (
                               <div className="mt-2 flex items-center gap-1.5">
                                 {item.customerPhotos.map((url) => (
@@ -749,7 +780,7 @@ export default function PublicMenuPage({
             const m = pickerItem.modifierGroups.flatMap((g) => g.modifierGroup.modifiers).find((x) => x.id === id);
             return sum + (m ? Number(m.priceAdjustment) : 0);
           }, 0);
-          addLine(pickerItem, ids, label, extra);
+          addLine(pickerItem, ids, label, extra, portionPick[pickerItem.id] ?? "FULL");
         }}
       />
 

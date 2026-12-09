@@ -254,8 +254,39 @@ export type RefundDto = z.infer<typeof refundSchema>;
 export const deleteOrdersSchema = z.object({
   orderIds: z.array(z.string().min(1)).min(1).max(200),
   password: z.string().min(1),
+  // Extra gate for bills that already have payment / refund / gateway
+  // history: those rows are removed with the order, so the UI makes the
+  // admin tick an explicit acknowledgement in addition to the password.
+  confirmPaidDelete: z.boolean().optional(),
 });
 export type DeleteOrdersDto = z.infer<typeof deleteOrdersSchema>;
+
+// Historical order import (CSV upload parsed client-side). One row = one
+// finished order; items are matched to the menu by SKU or exact name and
+// priced from the menu (HALF uses the item's halfPrice).
+export const importOrderRowSchema = z.object({
+  orderNumber: z.string().trim().max(40).optional(),
+  date: z.string().trim().max(40).optional(), // ISO date or YYYY-MM-DD; default now
+  guestName: z.string().trim().max(80).optional(),
+  status: z.enum(["PAID", "CANCELLED"]).default("PAID"),
+  paymentMethod: paymentMethodSchema.default("CASH"),
+  items: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(120).optional(),
+        sku: z.string().trim().min(1).max(60).optional(),
+        quantity: z.number().int().positive().max(999),
+        portion: z.enum(["HALF", "FULL"]).optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+export const importOrdersSchema = z.object({
+  rows: z.array(importOrderRowSchema).min(1).max(500),
+});
+export type ImportOrderRowDto = z.infer<typeof importOrderRowSchema>;
+export type ImportOrdersDto = z.infer<typeof importOrdersSchema>;
 
 export const mergeOrdersSchema = z.object({
   sourceOrderId: z.string(),

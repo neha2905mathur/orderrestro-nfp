@@ -1,190 +1,351 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Gamepad2, MessagesSquare } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
+import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { LoungeCard } from "@/components/order/lounge-card";
 
 // "Time pass" on the congratulations screen: the chat room (Table Lounge) and
-// a small game room of free, offline, in-browser games to keep guests busy
-// while they wait for their order.
+// live two-player games. A guest starts a room and reads its 4-letter code to
+// a friend (same table on another phone, or another table through the lounge
+// chat); the friend joins with that code. Rooms live on the server, so both
+// phones stay in sync by polling.
 
-const TTT_LINES = [
-  [0, 1, 2], [3, 4, 5], [6, 7, 8],
-  [0, 3, 6], [1, 4, 7], [2, 5, 8],
-  [0, 4, 8], [2, 4, 6],
-];
+type GameKind = "ttt" | "memory" | "quiz";
 
-function tttWinner(b: string[]): string | null {
-  for (const [a, c, d] of TTT_LINES) {
-    if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a];
-  }
-  return b.every(Boolean) ? "draw" : null;
+interface Snapshot {
+  code: string;
+  game: GameKind;
+  players: { nick: string }[];
+  you: number;
+  started: boolean;
+  state: any;
 }
 
-function TicTacToe() {
-  const { t } = useI18n();
-  const [board, setBoard] = useState<string[]>(Array(9).fill(""));
-  const winner = tttWinner(board);
+interface RoomSession {
+  code: string;
+  playerId: string;
+}
 
-  const play = (i: number) => {
-    if (board[i] || winner) return;
-    const next = [...board];
-    next[i] = "X";
-    // Simple computer opponent: win if it can, block if it must, else random.
-    if (!tttWinner(next)) {
-      const empties = next.map((v, j) => (v ? -1 : j)).filter((j) => j >= 0);
-      let move = -1;
-      for (const j of empties) {
-        const tryB = [...next]; tryB[j] = "O";
-        if (tttWinner(tryB) === "O") { move = j; break; }
-      }
-      if (move < 0) {
-        for (const j of empties) {
-          const tryB = [...next]; tryB[j] = "X";
-          if (tttWinner(tryB) === "X") { move = j; break; }
+const roomKey = (qrToken: string, game: GameKind) => `game-room:${qrToken}:${game}`;
+const nickKey = (qrToken: string) => `game-nick:${qrToken}`;
+
+function useStoredRoom(qrToken: string, game: GameKind) {
+  const [session, setSession] = useState<RoomSession | null>(null);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(roomKey(qrToken, game));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage only exists after hydration
+      if (raw) setSession(JSON.parse(raw));
+    } catch { /* storage blocked */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qrToken, game]);
+  const save = (s: RoomSession | null) => {
+    setSession(s);
+    try {
+      if (s) sessionStorage.setItem(roomKey(qrToken, game), JSON.stringify(s));
+      else sessionStorage.removeItem(roomKey(qrToken, game));
+    } catch { /* storage blocked */ }
+  };
+  return [session, save] as const;
+}
+
+function GameRoom({ qrToken, game }: { qrToken: string; game: GameKind }) {
+  const { t } = useI18n();
+  const [session, saveSession] = useStoredRoom(qrToken, game);
+  const [nick, setNick] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const snapRef = useRef<Snapshot | null>(null);
+  snapRef.current = snap;
+
+  useEffect(() => {
+    try {
+      const n = sessionStorage.getItem(nickKey(qrToken)) ?? sessionStorage.getItem(`qr-guest-name:${qrToken}`);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- storage only exists after hydration
+      if (n) setNick(n);
+    } catch { /* storage blocked */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qrToken]);
+
+  // Poll the room while we are in one.
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const s = await api.get<Snapshot>(`/public/games/rooms/${session.code}?playerId=${encodeURIComponent(session.playerId)}`);
+        if (!alive) return;
+        setSnap(s);
+        setError(null);
+      } catch (e) {
+        if (!alive) return;
+        if (e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+          // Room ended (idle sweep or restart): drop the stored session.
+          saveSession(null);
+          setSnap(null);
+          return;
         }
+        setError(t("Connection hiccup — retrying…"));
       }
-      if (move < 0) move = empties[Math.floor(Math.random() * empties.length)];
-      next[move] = "O";
-    }
-    setBoard(next);
+      if (alive) timer = setTimeout(tick, 2000);
+    };
+    void tick();
+    return () => { alive = false; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.code, session?.playerId]);
+
+  const start = async () => {
+    setBusy(true); setError(null);
+    try {
+      try { sessionStorage.setItem(nickKey(qrToken), nick.trim()); } catch { /* storage blocked */ }
+      const r = await api.post<RoomSession & { snapshot: Snapshot }>("/public/games/rooms", { qrToken, nick: nick.trim(), game });
+      saveSession({ code: r.code, playerId: r.playerId });
+      setSnap(r.snapshot);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Could not start the game"));
+    } finally { setBusy(false); }
   };
 
-  return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="grid grid-cols-3 gap-1.5">
-        {board.map((v, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={() => play(i)}
-            className="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-background text-2xl font-bold text-foreground"
-          >
-            {v}
-          </button>
-        ))}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        {winner === "draw" ? t("Draw!") : winner ? t("{who} wins!", { who: winner }) : t("You are X. Tap a square.")}
-      </p>
-      <Button size="sm" variant="outline" onClick={() => setBoard(Array(9).fill(""))}>{t("Play again")}</Button>
-    </div>
-  );
-}
+  const join = async () => {
+    setBusy(true); setError(null);
+    try {
+      try { sessionStorage.setItem(nickKey(qrToken), nick.trim()); } catch { /* storage blocked */ }
+      const r = await api.post<RoomSession & { snapshot: Snapshot }>("/public/games/rooms/join", { qrToken, nick: nick.trim(), code: joinCode.trim().toUpperCase() });
+      saveSession({ code: r.code, playerId: r.playerId });
+      setSnap(r.snapshot);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("Could not join that game"));
+    } finally { setBusy(false); }
+  };
 
-const MEMORY_ICONS = ["🍕", "🍔", "🍜", "🍦", "☕", "🥟", "🍩", "🌮"];
-
-function MemoryGame() {
-  const { t } = useI18n();
-  const fresh = () =>
-    [...MEMORY_ICONS, ...MEMORY_ICONS]
-      .map((icon) => ({ icon, id: Math.random() }))
-      .sort((a, b) => a.id - b.id)
-      .map((c, i) => ({ ...c, key: i }));
-  const [cards, setCards] = useState(fresh);
-  const [open, setOpen] = useState<number[]>([]);
-  const [matched, setMatched] = useState<Set<string>>(new Set());
-  const [moves, setMoves] = useState(0);
-
-  const flip = (i: number) => {
-    if (open.length === 2 || open.includes(i) || matched.has(cards[i].icon)) return;
-    const next = [...open, i];
-    setOpen(next);
-    if (next.length === 2) {
-      setMoves((m) => m + 1);
-      if (cards[next[0]].icon === cards[next[1]].icon) {
-        setMatched((prev) => new Set(prev).add(cards[next[0]].icon));
-        setOpen([]);
-      } else {
-        setTimeout(() => setOpen([]), 700);
-      }
+  const act = async (path: string, body: Record<string, unknown>) => {
+    if (!session) return;
+    try {
+      const s = await api.post<Snapshot>(`/public/games/rooms/${session.code}/${path}`, { playerId: session.playerId, ...body });
+      if (path !== "leave") setSnap(s);
+      return s;
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) { saveSession(null); setSnap(null); }
+      else setError(e instanceof ApiError ? e.message : t("Move failed"));
     }
   };
 
-  const done = matched.size === MEMORY_ICONS.length;
-
-  return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="grid grid-cols-4 gap-1.5">
-        {cards.map((c, i) => {
-          const show = open.includes(i) || matched.has(c.icon);
-          return (
-            <button
-              key={c.key}
-              type="button"
-              onClick={() => flip(i)}
-              className={`flex h-12 w-12 items-center justify-center rounded-lg border text-2xl ${show ? "border-primary bg-primary/10" : "border-border bg-muted"}`}
-            >
-              {show ? c.icon : "?"}
-            </button>
-          );
-        })}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        {done ? t("All pairs found in {moves} moves!", { moves }) : t("Match the pairs. Moves: {moves}", { moves })}
-      </p>
-      <Button size="sm" variant="outline" onClick={() => { setCards(fresh()); setOpen([]); setMatched(new Set()); setMoves(0); }}>
-        {t("Shuffle and play again")}
-      </Button>
-    </div>
-  );
-}
-
-const QUIZ: { q: string; options: string[]; answer: number }[] = [
-  { q: "Which spice makes chai 'masala chai'?", options: ["Garam masala mix", "Only sugar", "Salt", "Vinegar"], answer: 0 },
-  { q: "Momos originally come from which region?", options: ["Kerala", "Tibet / Nepal", "Punjab", "Goa"], answer: 1 },
-  { q: "Which of these is usually brewed?", options: ["Coffee", "Bread", "Rice", "Paneer"], answer: 0 },
-  { q: "What is 'kullad' made of?", options: ["Glass", "Steel", "Clay", "Paper"], answer: 2 },
-  { q: "Which pasta shape is a tube?", options: ["Spaghetti", "Penne", "Lasagna", "Fusilli"], answer: 1 },
-];
-
-function QuizGame() {
-  const { t } = useI18n();
-  const [idx, setIdx] = useState(0);
-  const [score, setScore] = useState(0);
-  const [picked, setPicked] = useState<number | null>(null);
-  const done = idx >= QUIZ.length;
-
-  const pick = (i: number) => {
-    if (picked !== null) return;
-    setPicked(i);
-    if (i === QUIZ[idx].answer) setScore((s) => s + 1);
-    setTimeout(() => { setIdx((n) => n + 1); setPicked(null); }, 800);
+  const leave = async () => {
+    await act("leave", {});
+    saveSession(null);
+    setSnap(null);
   };
 
-  if (done) {
+  // ---- lobby -------------------------------------------------------------
+  if (!session || !snap) {
     return (
-      <div className="flex flex-col items-center gap-3">
-        <p className="text-base font-medium text-foreground">{t("Score: {score}/{total}", { score, total: QUIZ.length })}</p>
-        <Button size="sm" variant="outline" onClick={() => { setIdx(0); setScore(0); setPicked(null); }}>{t("Play again")}</Button>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {t("Play live with a friend — one of you starts a game and shares the 4-letter code, the other joins with it.")}
+        </p>
+        <Input
+          value={nick}
+          onChange={(e) => setNick(e.target.value)}
+          placeholder={t("Your nickname")}
+          maxLength={20}
+          aria-label={t("Your nickname")}
+        />
+        <Button type="button" className="h-11" disabled={busy || nick.trim().length < 2} onClick={() => void start()}>
+          {t("Start a new game")}
+        </Button>
+        <div className="flex gap-2">
+          <Input
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase().slice(0, 4))}
+            placeholder={t("Code")}
+            aria-label={t("Room code")}
+            className="w-24 uppercase"
+            maxLength={4}
+          />
+          <Button type="button" variant="outline" className="h-11 flex-1" disabled={busy || nick.trim().length < 2 || joinCode.trim().length !== 4} onClick={() => void join()}>
+            {t("Join with code")}
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       </div>
     );
   }
 
-  const q = QUIZ[idx];
+  // ---- in a room -----------------------------------------------------------
+  const opponent = snap.players[1 - snap.you];
+  const header = (
+    <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="font-medium text-foreground">
+        {snap.started
+          ? t("{you} vs {opponent}", { you: t("You"), opponent: opponent?.nick ?? "?" })
+          : t("Waiting for a friend to join")}
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="rounded-md bg-muted px-2 py-0.5 font-mono font-semibold tracking-widest text-foreground">{snap.code}</span>
+        <button type="button" className="underline" onClick={() => void leave()}>{t("Leave")}</button>
+      </span>
+    </div>
+  );
+
+  if (!snap.started) {
+    return (
+      <div className="flex flex-col gap-2">
+        {header}
+        <p className="text-sm text-muted-foreground">
+          {t("Tell your friend the code {code} — they tap the same game and choose \"Join with code\".", { code: snap.code })}
+        </p>
+      </div>
+    );
+  }
+
+  const finished = game === "ttt" ? !!snap.state.winner : !!snap.state.finished;
+  const footer = (
+    <div className="mt-3 flex items-center gap-2">
+      {finished && !snap.state.abandoned && (
+        <Button type="button" size="sm" variant="outline" onClick={() => void act("rematch", {})}>{t("Rematch")}</Button>
+      )}
+      {snap.state.abandoned && <p className="text-sm text-muted-foreground">{t("Your friend left the game.")}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+
+  if (game === "ttt") {
+    const st = snap.state;
+    const myMark = snap.you === 0 ? "X" : "O";
+    const myTurn = st.turn === snap.you && !st.winner;
+    return (
+      <div>
+        {header}
+        <div className="flex flex-col items-center gap-3">
+          <div className="grid grid-cols-3 gap-1.5">
+            {st.board.map((v: string, i: number) => (
+              <button
+                key={i}
+                type="button"
+                disabled={!myTurn || !!v}
+                onClick={() => void act("move", { move: { cell: i } })}
+                className={`flex h-14 w-14 items-center justify-center rounded-lg border text-2xl font-bold ${st.winLine?.includes(i) ? "border-success bg-success/10" : "border-border bg-background"} text-foreground disabled:opacity-80`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {st.winner === "draw"
+              ? t("Draw!")
+              : st.winner
+                ? (st.winner === myMark ? t("You win! 🎉") : t("{opponent} wins!", { opponent: opponent?.nick ?? t("Friend") }))
+                : myTurn
+                  ? t("Your turn — you are {mark}", { mark: myMark })
+                  : t("{opponent} to move…", { opponent: opponent?.nick ?? t("Friend") })}
+          </p>
+        </div>
+        {footer}
+      </div>
+    );
+  }
+
+  if (game === "memory") {
+    const st = snap.state;
+    const myTurn = st.turn === snap.you && !st.finished;
+    const myScore = st.scores[snap.you] ?? 0;
+    const theirScore = st.scores[1 - snap.you] ?? 0;
+    return (
+      <div>
+        {header}
+        <div className="flex flex-col items-center gap-3">
+          <p className="text-sm font-medium text-foreground">{t("You {mine} — {theirs} {opponent}", { mine: myScore, theirs: theirScore, opponent: opponent?.nick ?? t("Friend") })}</p>
+          <div className="grid grid-cols-4 gap-1.5">
+            {st.cards.map((icon: string | null, i: number) => (
+              <button
+                key={i}
+                type="button"
+                disabled={!myTurn || icon !== null}
+                onClick={() => void act("move", { move: { card: i } })}
+                className={`flex h-12 w-12 items-center justify-center rounded-lg border text-2xl ${icon !== null ? "border-primary bg-primary/10" : "border-border bg-muted"} disabled:opacity-90`}
+              >
+                {icon ?? "?"}
+              </button>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {st.finished
+              ? (myScore === theirScore ? t("Draw!") : myScore > theirScore ? t("You win! 🎉") : t("{opponent} wins!", { opponent: opponent?.nick ?? t("Friend") }))
+              : myTurn
+                ? t("Your turn — flip two cards")
+                : t("{opponent} is flipping…", { opponent: opponent?.nick ?? t("Friend") })}
+          </p>
+        </div>
+        {footer}
+      </div>
+    );
+  }
+
+  // quiz
+  const st = snap.state;
+  if (st.finished) {
+    const myScore = st.scores[snap.you] ?? 0;
+    const theirScore = st.scores[1 - snap.you] ?? 0;
+    return (
+      <div>
+        {header}
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-base font-medium text-foreground">
+            {myScore === theirScore ? t("Draw! {mine} — {theirs}", { mine: myScore, theirs: theirScore })
+              : myScore > theirScore ? t("You win {mine} — {theirs}! 🎉", { mine: myScore, theirs: theirScore })
+              : t("{opponent} wins {theirs} — {mine}!", { opponent: opponent?.nick ?? t("Friend"), mine: myScore, theirs: theirScore })}
+          </p>
+        </div>
+        {footer}
+      </div>
+    );
+  }
   return (
-    <div className="flex w-full flex-col gap-2">
-      <p className="text-sm font-medium text-foreground">{idx + 1}. {q.q}</p>
-      {q.options.map((o, i) => (
-        <button
-          key={o}
-          type="button"
-          onClick={() => pick(i)}
-          className={`rounded-lg border px-3 py-2 text-left text-sm ${
-            picked === null
-              ? "border-border bg-background text-foreground"
-              : i === q.answer
-                ? "border-success bg-success/10 text-foreground"
-                : picked === i
-                  ? "border-destructive bg-destructive/10 text-foreground"
-                  : "border-border bg-background text-muted-foreground"
-          }`}
-        >
-          {o}
-        </button>
-      ))}
+    <div>
+      {header}
+      <div className="flex w-full flex-col gap-2">
+        <p className="text-xs text-muted-foreground">
+          {t("Question {n} of {total}", { n: st.qi + 1, total: st.total })} · {t("You {mine} — {theirs} {opponent}", { mine: st.scores[snap.you] ?? 0, theirs: st.scores[1 - snap.you] ?? 0, opponent: opponent?.nick ?? t("Friend") })}
+        </p>
+        {st.question && <p className="text-sm font-medium text-foreground">{st.question.q}</p>}
+        {st.question?.options.map((o: string, i: number) => {
+          const revealed = st.revealing;
+          const isAnswer = revealed && st.answer === i;
+          const isMine = st.yourPick === i;
+          return (
+            <button
+              key={o}
+              type="button"
+              disabled={st.yourPick !== null || revealed}
+              onClick={() => void act("move", { move: { option: i } })}
+              className={`rounded-lg border px-3 py-2 text-left text-sm ${
+                isAnswer
+                  ? "border-success bg-success/10 text-foreground"
+                  : isMine
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-background text-foreground"
+              }`}
+            >
+              {o}
+            </button>
+          );
+        })}
+        <p className="text-sm text-muted-foreground">
+          {st.revealing
+            ? t("Next question coming…")
+            : st.yourPick !== null
+              ? t("Waiting for {opponent} to answer…", { opponent: opponent?.nick ?? t("Friend") })
+              : t("Both answer — a point for every correct answer!")}
+        </p>
+      </div>
+      {footer}
     </div>
   );
 }
@@ -192,7 +353,7 @@ function QuizGame() {
 export function TimePassCard({ qrToken }: { qrToken: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"chat" | "ttt" | "memory" | "quiz">("chat");
+  const [tab, setTab] = useState<"chat" | GameKind>("chat");
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -224,9 +385,7 @@ export function TimePassCard({ qrToken }: { qrToken: string }) {
             ))}
           </div>
           {tab === "chat" && <LoungeCard qrToken={qrToken} />}
-          {tab === "ttt" && <TicTacToe />}
-          {tab === "memory" && <MemoryGame />}
-          {tab === "quiz" && <QuizGame />}
+          {tab !== "chat" && <GameRoom key={tab} qrToken={qrToken} game={tab} />}
         </div>
       )}
     </div>

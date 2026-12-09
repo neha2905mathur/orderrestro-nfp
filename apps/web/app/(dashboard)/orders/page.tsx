@@ -4,9 +4,11 @@ import { useStaffFormat } from "@/hooks/use-staff-format";
 import { type Translate, useI18n } from "@/lib/i18n/context";
 import { Clock, Trash2, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useState } from "react";
 import { ScanOrderInput } from "@/components/orders/scan-order-input";
 import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
+import { ExportOrdersButton, ImportOrdersDialog } from "@/components/orders/orders-import-export";
 import { ChannelBadge, TypeBadge } from "@/components/orders/channel-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,6 +63,7 @@ function timeAgo(t: Translate, iso: string) {
 
 function OrdersView() {
   const { t: translate } = useI18n();
+  const queryClient = useQueryClient();
   const { branchId } = useBranch();
   // Deep links from the dashboard (?tab=history&filter=online) pick the
   // starting view; after that the chips and tabs drive it as before.
@@ -90,6 +93,7 @@ function OrdersView() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const visibleSelected = finished.filter((o) => selected.has(o.id)).map((o) => o.id);
+  const selectedPaidCount = finished.filter((o) => selected.has(o.id) && o.status === "PAID").length;
   const allSelected = finished.length > 0 && visibleSelected.length === finished.length;
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -155,6 +159,12 @@ function OrdersView() {
             {hist.from ? translate("{value} bills", { value: orders?.length ?? 0 }) : translate("Showing the last 7 days")}
             {orders && orders.length >= 500 ? translate(" (first 500 — narrow the dates)") : ""}
           </span>
+          {canDelete && (
+            <span className="ml-auto flex gap-2">
+              <ExportOrdersButton branchId={branchId} from={hist.from || undefined} to={hist.to || undefined} />
+              <ImportOrdersDialog branchId={branchId} onImported={() => queryClient.invalidateQueries({ queryKey: ["orders"] })} />
+            </span>
+          )}
         </div>
       )}
 
@@ -231,6 +241,7 @@ function OrdersView() {
       <DeleteOrdersDialog
         branchId={branchId}
         orderIds={visibleSelected}
+        paidCount={selectedPaidCount}
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         onDeleted={() => setSelected(new Set())}

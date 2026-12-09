@@ -22,18 +22,22 @@ import { ApiError } from "@/lib/api";
 export function DeleteOrdersDialog({
   branchId,
   orderIds,
+  paidCount = 0,
   open,
   onOpenChange,
   onDeleted,
 }: {
   branchId: string | null;
   orderIds: string[];
+  /** How many of the selected bills are PAID — those carry payment history and need the extra confirmation. */
+  paidCount?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDeleted: () => void;
 }) {
   const { t } = useI18n();
   const [password, setPassword] = useState("");
+  const [confirmPaid, setConfirmPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const del = useDeleteOrders(branchId);
   const count = orderIds.length;
@@ -41,6 +45,7 @@ export function DeleteOrdersDialog({
   const close = (next: boolean) => {
     if (!next) {
       setPassword("");
+      setConfirmPaid(false);
       setError(null);
     }
     onOpenChange(next);
@@ -50,7 +55,7 @@ export function DeleteOrdersDialog({
     e.preventDefault();
     setError(null);
     del.mutate(
-      { orderIds, password },
+      { orderIds, password, confirmPaidDelete: paidCount > 0 ? confirmPaid : undefined },
       {
         onSuccess: (res) => {
           toast.success((res.deleted === 1 ? t("Deleted {deleted} transaction", { deleted: res.deleted }) : t("Deleted {deleted} transactions", { deleted: res.deleted })));
@@ -76,6 +81,27 @@ export function DeleteOrdersDialog({
               {t("You can permanently delete finished bills that have no payment history, refund history or VERI*FACTU invoice. Every selected bill must qualify. The Audit Log records each deletion. Enter your admin password to confirm.")}
             </DialogDescription>
           </DialogHeader>
+          {paidCount > 0 && (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3">
+              <p className="text-sm font-medium text-foreground">
+                {paidCount === 1
+                  ? t("1 selected bill is PAID (money was collected).")
+                  : t("{count} selected bills are PAID (money was collected).", { count: paidCount })}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("Deleting a paid bill also permanently removes its payment records — it will no longer appear in reports or history.")}
+              </p>
+              <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-foreground">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={confirmPaid}
+                  onChange={(e) => setConfirmPaid(e.target.checked)}
+                />
+                {t("I understand the paid bill(s) and their payment records will be permanently deleted.")}
+              </label>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="delete-orders-password">{t("Admin password")}</Label>
             <PasswordInput
@@ -101,7 +127,7 @@ export function DeleteOrdersDialog({
             <Button type="button" variant="outline" onClick={() => close(false)}>
               {t("Keep them")}
             </Button>
-            <Button type="submit" variant="destructive" disabled={del.isPending || !password}>
+            <Button type="submit" variant="destructive" disabled={del.isPending || !password || (paidCount > 0 && !confirmPaid)}>
               {del.isPending ? t("Deleting…") : t("Delete {count}", { count })}
             </Button>
           </DialogFooter>

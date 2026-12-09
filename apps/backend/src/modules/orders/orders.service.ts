@@ -992,6 +992,7 @@ export class OrdersService {
     actor: SessionUser,
     orderIds: string[],
     password: string,
+    confirmPaidDelete = false,
   ) {
     if (!['OWNER', 'ADMINISTRATOR'].includes(actor.roleName)) {
       throw new ForbiddenException('Only an admin can delete transactions');
@@ -1021,7 +1022,10 @@ export class OrdersService {
       }
       const orders = await tx.order.findMany({
         where: { id: { in: ids }, branchId },
-        include: { items: true },
+        include: {
+          items: true,
+          payments: { select: { method: true, amount: true } },
+        },
       });
       const live = orders.filter(
         (o) => !['PAID', 'CANCELLED'].includes(o.status),
@@ -1034,6 +1038,20 @@ export class OrdersService {
         );
       }
 
+      if (confirmPaidDelete) {
+        // Double-confirmed purge (password + explicit checkbox): remove the
+        // money-trail rows that normally make a bill undeletable, then the
+        // order itself. The audit snapshot below keeps what was removed.
+        await tx.gatewayRefund.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.gatewayPayment.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.refund.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.payment.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.orderRating.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.pointsLedger.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.publicOrderKey.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.buzzerCall.deleteMany({ where: { orderId: { in: ids } } });
+        await tx.stockMovement.deleteMany({ where: { orderId: { in: ids } } });
+      }
       try {
         // The database enforces the same retention rules for sync and SQL.
         // A fiscal rejection below rolls back this entire batch as well.
@@ -1074,13 +1092,213 @@ export class OrdersService {
             totalAmount: o.totalAmount.toString(),
             createdAt: o.createdAt.toISOString(),
             items: o.items.map((i) => `${i.quantity}x ${i.nameSnapshot}`),
-            payments: [],
+            payments: o.payments.map((p) => `${p.method}:${p.amount.toString()}`),
           },
         })),
       });
     });
     this.realtime.emitToBranch(branchId, 'order.deleted', { orderIds: ids });
     return { deleted: ids.length };
+  }
+
+  /**
+   * Orders export (History tab): one CSV row per order, items and payments
+   * summarised. Date/time columns are in the branch's own timezone.
+   */
+  async exportOrdersCsv(branchId: string, from?: string, to?: string) {
+    const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
+    const fromDate = from
+      ? new Date(`${from}T00:00:00.000Z`)
+      : new Date(toDate.getTime() - 30 * 24 * 3600 * 1000);
+    if (isNaN(+fromDate) || isNaN(+toDate)) {
+      throw new BadRequestException('Bad date range');
+    }
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurant: { select: { timezone: true } } },
+    });
+    const tz = branch?.restaurant.timezone || 'UTC';
+    const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const timeFmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+    const orders = await this.prisma.order.findMany({
+      where: { branchId, createdAt: { gte: fromDate, lte: toDate } },
+      orderBy: { createdAt: 'asc' },
+      take: 5000,
+      include: {
+        items: true,
+        payments: true,
+        table: { select: { name: true, number: true } },
+      },
+    });
+    const esc = (v: unknown) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = [
+      'Order number', 'Date', 'Time', 'Status', 'Type', 'Channel', 'Table',
+      'Guest', 'Items', 'Subtotal', 'Tax', 'Discount', 'Total', 'Payments',
+    ];
+    const rows = orders.map((o) => [
+      o.orderNumber,
+      dayFmt.format(o.createdAt),
+      timeFmt.format(o.createdAt),
+      o.status,
+      o.type,
+      o.channel,
+      o.table ? (o.table.name ?? `Table ${o.table.number}`) : '',
+      o.guestName ?? '',
+      o.items.map((i) => `${i.quantity}x ${i.nameSnapshot}`).join('; '),
+      o.subtotal.toString(),
+      o.taxAmount.toString(),
+      o.discountAmount.toString(),
+      o.totalAmount.toString(),
+      o.payments.map((p) => `${p.method}:${p.amount.toString()}`).join('; '),
+    ]);
+    return [header, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
+  }
+
+  /**
+   * Historical order import (History tab): each row becomes one finished
+   * order, items matched to the menu by SKU or exact name and priced from
+   * the menu (HALF uses halfPrice). PAID rows also get a payment row so
+   * reports stay consistent. Rows are imported one by one: a bad row never
+   * blocks the good ones, and every failure comes back with its row number.
+   */
+  async importOrders(
+    branchId: string,
+    actor: SessionUser,
+    rows: {
+      orderNumber?: string;
+      date?: string;
+      guestName?: string;
+      status: 'PAID' | 'CANCELLED';
+      paymentMethod: 'CASH' | 'CARD' | 'UPI' | 'WALLET' | 'BANK_TRANSFER' | 'GIFT_CARD' | 'STORE_CREDIT' | 'OTHER';
+      items: { name?: string; sku?: string; quantity: number; portion?: 'HALF' | 'FULL' }[];
+    }[],
+  ) {
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { branchId, isActive: true },
+      select: {
+        id: true, name: true, sku: true, price: true, halfPrice: true,
+        taxRatePercent: true,
+      },
+    });
+    const bySku = new Map(
+      menuItems.filter((i) => i.sku).map((i) => [i.sku!.toLowerCase(), i]),
+    );
+    const byName = new Map(menuItems.map((i) => [i.name.toLowerCase(), i]));
+    const results: { row: number; ok: boolean; orderNumber?: string; error?: string }[] = [];
+    let imported = 0;
+    for (const [idx, row] of rows.entries()) {
+      const rowNo = idx + 1;
+      try {
+        const lines = row.items.map((ri) => {
+          const mi =
+            (ri.sku ? bySku.get(ri.sku.toLowerCase()) : undefined) ??
+            (ri.name ? byName.get(ri.name.toLowerCase()) : undefined);
+          if (!mi) {
+            throw new BadRequestException(
+              `No active menu item matching "${ri.sku ?? ri.name ?? ''}"`,
+            );
+          }
+          let unit = Number(mi.price);
+          if (ri.portion === 'HALF') {
+            if (mi.halfPrice == null) {
+              throw new BadRequestException(`"${mi.name}" has no half price`);
+            }
+            unit = Number(mi.halfPrice);
+          }
+          return { mi, qty: ri.quantity, portion: ri.portion ?? null, unit };
+        });
+        const total = round2(lines.reduce((s, l) => s + l.unit * l.qty, 0));
+        const when = row.date ? new Date(row.date) : new Date();
+        if (isNaN(when.getTime())) throw new BadRequestException(`Bad date "${row.date}"`);
+        const created = await this.prisma.$transaction(async (tx) => {
+          let orderNumber = row.orderNumber?.trim();
+          if (orderNumber) {
+            const dup = await tx.order.count({ where: { branchId, orderNumber } });
+            if (dup) throw new BadRequestException(`Order number ${orderNumber} already exists`);
+          } else {
+            const datePart = when.toISOString().slice(0, 10).replace(/-/g, '');
+            // Same lock + max-plus-one scheme as live ordering, so imported
+            // numbers can never collide with a bill being made right now.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'order-number:' + branchId + ':' + datePart}))`;
+            const latest = await tx.order.findFirst({
+              where: { branchId, orderNumber: { startsWith: `${datePart}-` } },
+              orderBy: { orderNumber: 'desc' },
+              select: { orderNumber: true },
+            });
+            const last = latest ? Number(latest.orderNumber.split('-')[1]) : 0;
+            orderNumber = `${datePart}-${String((Number.isFinite(last) ? last : 0) + 1).padStart(4, '0')}`;
+          }
+          return tx.order.create({
+            data: {
+              branchId,
+              orderNumber,
+              type: 'DINE_IN',
+              channel: 'STAFF',
+              status: row.status,
+              acceptance: row.status === 'PAID' ? 'ACCEPTED' : 'NOT_REQUIRED',
+              guestName: row.guestName || null,
+              subtotal: total,
+              totalAmount: total,
+              taxAmount: 0,
+              createdById: actor.id,
+              createdAt: when,
+              updatedAt: when,
+              items: {
+                create: lines.map((l) => ({
+                  menuItemId: l.mi.id,
+                  nameSnapshot:
+                    l.mi.name +
+                    (l.portion === 'HALF' ? ' (Half)' : l.portion === 'FULL' ? ' (Full)' : ''),
+                  unitPriceSnapshot: l.unit,
+                  taxRateSnapshot: l.mi.taxRatePercent,
+                  quantity: l.qty,
+                  lineTotal: round2(l.unit * l.qty),
+                  portion: l.portion,
+                  status: row.status === 'PAID' ? ('SERVED' as const) : ('CANCELLED' as const),
+                })),
+              },
+              ...(row.status === 'PAID'
+                ? {
+                    payments: {
+                      create: [
+                        {
+                          method: row.paymentMethod,
+                          amount: total,
+                          createdById: actor.id,
+                          createdAt: when,
+                        },
+                      ],
+                    },
+                  }
+                : {}),
+            },
+          });
+        });
+        imported++;
+        results.push({ row: rowNo, ok: true, orderNumber: created.orderNumber });
+      } catch (error) {
+        results.push({
+          row: rowNo,
+          ok: false,
+          error: error instanceof Error ? error.message : 'Import failed',
+        });
+      }
+    }
+    await this.audit.record({
+      userId: actor.id,
+      action: 'order.imported',
+      entity: 'Order',
+      entityId: branchId,
+      metadata: { imported, rows: rows.length },
+    });
+    return {
+      imported,
+      failed: results.filter((r) => !r.ok),
+      orders: results.filter((r) => r.ok),
+    };
   }
 
   // Frees a table only when nothing else is still open on it. Two bills can

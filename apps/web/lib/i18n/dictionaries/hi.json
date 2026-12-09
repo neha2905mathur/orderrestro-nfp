@@ -454,5 +454,10 @@
   "order.customerPhotos": "customer ki photos",
   "order.customerPhoto": "{name} ki customer photo",
   "nav.tiffin": "टिफिन",
-  "nav.lounge": "लाउंज"
+  "nav.lounge": "लाउंज",
+  "order.payCounterDesc": "काउंटर पर कैश या UPI",
+  "order.payPhoneDesc": "अपने फ़ोन पर UPI, कार्ड आदि",
+  "order.portionHalf": "हाफ",
+  "order.portionFull": "फुल",
+  "order.portionSize": "पोर्शन साइज़"
 }

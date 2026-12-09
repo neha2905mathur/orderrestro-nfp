@@ -280,7 +280,7 @@
   "order.chargeUnmatched": "We received a payment but could not match it to your order. Please ask the staff.",
   "order.retryPayment": "Try paying again",
   "order.payNow": "Pay now",
-  "order.payCounterInstead": "Pay at the register instead",
+  "order.payCounterInstead": "Pay at the counter instead",
   "order.received": "Received",
   "order.preparing": "Being prepared",
   "order.ready": "Ready",
@@ -291,7 +291,7 @@
   "order.billRequested": "Bill requested",
   "order.requestBill": "Request bill",
   "order.howPay": "How will you pay?",
-  "order.payCounter": "Pay at the register",
+  "order.payCounter": "Pay at counter",
   "order.payPhone": "Pay now on my phone",
   "order.willPayCounter": "You will pay at the register.",
   "order.sessionEnded": "Your table session has ended. Please ask the staff for a new table code.",
@@ -454,5 +454,10 @@
   "order.customerPhotos": "customer photos",
   "order.customerPhoto": "Customer photo of {name}",
   "nav.tiffin": "Tiffin",
-  "nav.lounge": "Lounge"
+  "nav.lounge": "Lounge",
+  "order.payCounterDesc": "Cash or UPI at the counter",
+  "order.payPhoneDesc": "UPI, cards and more on your phone",
+  "order.portionHalf": "Half",
+  "order.portionFull": "Full",
+  "order.portionSize": "Portion size"
 }

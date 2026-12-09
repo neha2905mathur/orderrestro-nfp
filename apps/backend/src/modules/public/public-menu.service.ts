@@ -85,6 +85,7 @@ export class PublicMenuService {
             description: true,
             imageUrl: true,
             price: true,
+            halfPrice: true,
             pausedUntil: true,
             taxRatePercent: true,
             isVeg: true,

@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -21,6 +22,7 @@ import {
   createOrderSchema,
   cancelOrderSchema,
   deleteOrdersSchema,
+  importOrdersSchema,
   mergeOrdersSchema,
   splitOrderSchema,
   type SplitOrderDto,
@@ -270,6 +272,37 @@ export class OrdersController {
       to,
       q,
     });
+  }
+
+  // History export as CSV. Declared before ':id' so "export" is not read
+  // as an order id.
+  @Auth('orders.edit')
+  @Get('export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async exportCsv(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.ordersService.exportOrdersCsv(branchId, from, to);
+  }
+
+  // Historical order import (rows already parsed from a CSV client-side).
+  @Auth('orders.edit')
+  @Post('import')
+  @UsePipes(new ZodValidationPipe(importOrdersSchema))
+  async importOrders(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Body() body: unknown,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    const { rows } = body as {
+      rows: Parameters<OrdersService['importOrders']>[2];
+    };
+    return this.ordersService.importOrders(branchId, user, rows);
   }
 
   // Customers who owe money on open bills (unpaid or part-paid), with each bill's payment history. Declared
@@ -919,15 +952,17 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    const { orderIds, password } = body as {
+    const { orderIds, password, confirmPaidDelete } = body as {
       orderIds: string[];
       password: string;
+      confirmPaidDelete?: boolean;
     };
     return this.ordersService.deleteFinishedOrders(
       branchId,
       user,
       orderIds,
       password,
+      confirmPaidDelete ?? false,
     );
   }
 
