@@ -3,7 +3,7 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { KotStatusDto } from "@nodedr-restaurant/types";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { CloudOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { flushOutbox, outbox } from "@/lib/outbox";
@@ -18,6 +18,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
 import { useKdsSound } from "@/hooks/use-kds-sound";
+import { kdsVoiceSaved, kdsVoiceSave, useKdsVoice } from "@/hooks/use-kds-voice";
+import { Volume2 } from "lucide-react";
 import { useKdsIncoming, useKdsStations, useKdsTickets, useKdsTicketsWithPending, type KotTicket } from "@/hooks/use-kds";
 import { useKdsStationPreference } from "@/hooks/use-kds-station";
 import { useKdsAnnouncements } from "@/hooks/use-kds-announcements";
@@ -53,6 +55,15 @@ export default function KdsPage() {
   useEffect(() => installAudioUnlock(), []);
 
   const shown = useKdsTicketsWithPending(tickets.data);
+  // Kitchen voice: the phone reads each new ticket aloud (one-cook kitchen).
+  const [voiceOn, setVoiceOn] = useState(false);
+  useEffect(() => setVoiceOn(kdsVoiceSaved()), []);
+  useKdsVoice(shown, voiceOn);
+  const toggleVoice = () =>
+    setVoiceOn((on) => {
+      kdsVoiceSave(!on);
+      return !on;
+    });
   const waiting = useSyncExternalStore(outbox.subscribe, outbox.count, () => 0);
   const refused = useSyncExternalStore(outbox.subscribe, () => outbox.refused().join("\n"), () => "");
   // Fetching failed but an earlier copy is on screen: say how old it is.
@@ -89,7 +100,22 @@ export default function KdsPage() {
         <p className="text-sm text-muted-foreground">{translate("Live order tickets by station")}</p>
       </div>
 
-      <LiveStatus />
+      <div className="flex items-center gap-2">
+        <LiveStatus />
+        <button
+          type="button"
+          aria-pressed={voiceOn}
+          onClick={toggleVoice}
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm font-medium transition-colors ${
+            voiceOn
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border text-muted-foreground hover:bg-secondary"
+          }`}
+        >
+          <Volume2 className="h-4 w-4" aria-hidden />
+          {voiceOn ? translate("Voice on") : translate("Voice off")}
+        </button>
+      </div>
 
       {stations && stations.length > 0 && (
         <div role="group" aria-label={translate("Station")} className="flex flex-wrap gap-2">

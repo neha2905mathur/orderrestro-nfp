@@ -33,6 +33,7 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.menu", href: "/menu", icon: UtensilsCrossed, permission: "menu.view" },
   { labelKey: "nav.kds", href: "/kds", icon: ChefHat, permission: "kds.manage" },
   { labelKey: "nav.customers", href: "/customers", icon: UsersRound, permission: "customers.manage" },
+  { labelKey: "nav.tiffin", href: "/tiffin", icon: UtensilsCrossed, permission: "tiffin.manage" },
   { labelKey: "nav.inventory", href: "/inventory", icon: Package, permission: "journal.manage" },
   { labelKey: "nav.myDeliveries", href: "/my-deliveries", icon: Bike, permission: "delivery.rider" },
   { labelKey: "nav.delivery", href: "/delivery", icon: Truck, permission: "delivery.manage" },
@@ -55,7 +56,7 @@ export interface NavGroup {
 export const NAV_GROUPS: NavGroup[] = [
   { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/orders", "/tables"] },
   { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/kds", "/inventory"] },
-  { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/delivery", "/my-deliveries"] },
+  { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/tiffin", "/delivery", "/my-deliveries"] },
   { id: "business", labelKey: "nav.group.business", icon: Landmark, hrefs: ["/accounting", "/reports"] },
   { id: "admin", labelKey: "nav.group.admin", icon: Settings, hrefs: ["/team", "/attendance", "/operations", "/settings"] },
 ];

@@ -56,6 +56,7 @@ export const PERMISSIONS = [
   { key: "nfc.manage", label: "Manage NFC Table Tags & Table Ordering Mode", category: "Tables" },
   { key: "table.session", label: "Open & Close Table Sessions (guest ordering codes)", category: "Tables" },
   { key: "ratings.view", label: "View Customer Ratings", category: "CRM" },
+  { key: "tiffin.manage", label: "Manage Tiffin Subscriptions (daily tick & monthly bill)", category: "CRM" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
@@ -121,7 +122,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
     "inventory.manage", "reports.access", "kds.manage",
     "reservations.manage", "customers.manage", "refunds.process",
     "attendance.manage", "delivery.manage", "staff.manage", "accounting.manage", "marketing.manage", "operations.manage",
-    "menu.price", "table.session", "ratings.view", "nfc.manage",
+    "menu.price", "table.session", "ratings.view", "nfc.manage", "tiffin.manage",
   ],
   CASHIER: [
     "table.session", "orders.create", "orders.edit", "orders.accept", "bills.print", "discounts.apply",

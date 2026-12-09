@@ -3846,6 +3846,37 @@ model TableSessionGrant {
 // Customer ratings (one per completed order)
 // ---------------------------------------------------------------------------
 
+// Tiffin subscriptions (Neha Food Point): regular customers on a monthly
+// meal plan. Staff tick each day's meals; the month-end bill is meals x rate.
+model TiffinSubscription {
+  id          String   @id @default(cuid())
+  branchId    String
+  name        String
+  phone       String?
+  mealRate    Decimal  @db.Decimal(12, 2)
+  mealsPerDay Int      @default(1)
+  active      Boolean  @default(true)
+  startDate   DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  ticks       TiffinTick[]
+
+  @@index([branchId])
+  @@map("tiffin_subscriptions")
+}
+
+model TiffinTick {
+  id             String             @id @default(cuid())
+  subscriptionId String
+  subscription   TiffinSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  date           String // branch-local YYYY-MM-DD
+  meals          Int    @default(1)
+  createdAt      DateTime @default(now())
+
+  @@unique([subscriptionId, date])
+  @@map("tiffin_ticks")
+}
+
 model OrderRating {
   id        String   @id @default(cuid())
   branchId  String
