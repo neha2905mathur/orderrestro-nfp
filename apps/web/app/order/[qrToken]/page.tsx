@@ -29,6 +29,7 @@ interface PublicMenuItem {
   id: string;
   name: string;
   description: string | null;
+  imageUrl: string | null;
   price: string;
   taxRatePercent: string;
   pausedUntil: string | null;
@@ -513,6 +514,15 @@ export default function PublicMenuPage({
                             </span>
                           </div>
                         </div>
+                        <div className="flex shrink-0 flex-col items-end gap-2">
+                          {item.imageUrl && (
+                            <img
+                              src={item.imageUrl}
+                              alt={item.name}
+                              loading="lazy"
+                              className="h-20 w-24 rounded-xl border border-border object-cover"
+                            />
+                          )}
                         {quantity > 0 ? (
                           <div className="flex shrink-0 items-center gap-1">
                             <Button
@@ -547,6 +557,7 @@ export default function PublicMenuPage({
                             {t("order.add")}
                           </Button>
                         )}
+                        </div>
                       </div>
                     );
                   })}
