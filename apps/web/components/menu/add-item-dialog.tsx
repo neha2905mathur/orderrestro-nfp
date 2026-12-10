@@ -257,6 +257,9 @@ export function AddItemDialog({
               <Label>{t("Category")}</Label>
               <Select
                 value={categoryId}
+                // Base UI shows the raw value unless it is given the label map,
+                // so a category picked right after creating it shows its name.
+                items={categories.map((c) => ({ value: c.id, label: c.name }))}
                 onValueChange={(v) => {
                   if (v === "__new_category__") {
                     setNewCategoryOpen(true);
