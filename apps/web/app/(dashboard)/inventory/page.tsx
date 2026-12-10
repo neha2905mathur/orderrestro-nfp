@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, RotateCcw, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { ImportCsvDialog } from "@/components/imports/import-csv-dialog";
@@ -12,6 +12,14 @@ import { AddIngredientDialog } from "@/components/inventory/add-ingredient-dialo
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -25,7 +33,7 @@ import {
 } from "@/components/ui/table";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
-import { useIngredients, useTrackingStatus } from "@/hooks/use-inventory";
+import { useDeleteIngredient, useIngredients, useTrackingStatus, useUpdateIngredient, type Ingredient } from "@/hooks/use-inventory";
 import { useExpiring } from "@/hooks/use-stock-journal";
 import { rank, STOCK_CATEGORIES, STORAGE_AREAS } from "@/lib/restaurant-stock";
 
@@ -50,6 +58,12 @@ function InventoryView() {
   const [view, setView] = useState<"all" | "raw" | "made" | "low" | "out">(() => (params.get("filter") === "low" ? "low" : "all"));
   const [area, setArea] = useState("");
   const [showValue, setShowValue] = useState(false);
+  // Hidden stock items keep their history and stay out of the way; this brings
+  // them back so a removal can be undone.
+  const [showHidden, setShowHidden] = useState(false);
+  const [toRemove, setToRemove] = useState<Ingredient | null>(null);
+  const removeItem = useDeleteIngredient(branchId);
+  const restoreItem = useUpdateIngredient(branchId);
   const { data: ingredients, isLoading } = useIngredients(branchId);
   const { data: trackingStatus } = useTrackingStatus(branchId);
   const { data: expiring } = useExpiring(branchId, 3);
@@ -60,7 +74,8 @@ function InventoryView() {
   const lowCount = active.filter(isLowish).length;
   const outCount = active.filter((i) => isOut(i) && i.kind !== "PREPARED").length;
   const areas = [...new Set(active.map((i) => i.storageLocation).filter((x): x is string => !!x))].sort((a, b) => rank(STORAGE_AREAS, a) - rank(STORAGE_AREAS, b) || a.localeCompare(b));
-  const filtered = active.filter(
+  const visibleItems = showHidden ? (ingredients ?? []) : active;
+  const filtered = visibleItems.filter(
     (i) =>
       i.name.toLowerCase().includes(search.toLowerCase()) &&
       (!area || i.storageLocation === area) &&
@@ -157,6 +172,7 @@ function InventoryView() {
             className={"rounded-full border px-3.5 py-1.5 text-sm " + (view === k ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-secondary")}>{translate(label)}</button>
         ))}
         <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={showValue} onChange={(e) => setShowValue(e.target.checked)} /> {translate("Show purchase values")}</label>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> {translate("Show removed items")}</label>
       </div>
       {areas.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label={translate("Storage area")}>
@@ -196,6 +212,7 @@ function InventoryView() {
                           <div className="flex flex-wrap items-center gap-2">
                             {i.name}
                             {i.kind === "PREPARED" && <Badge variant="outline">{translate("Made here")}</Badge>}
+                            {i.isActive === false && <Badge variant="outline">{translate("Removed")}</Badge>}
                             {out && <Badge variant="destructive" className="gap-1"><AlertTriangle className="h-3 w-3" />{translate("Out")}</Badge>}
                             {low && <Badge variant="outline" className="gap-1 border-warning text-warning"><AlertTriangle className="h-3 w-3" />{translate("Low")}</Badge>}
                           </div>
@@ -205,7 +222,37 @@ function InventoryView() {
                         <TableCell className="text-right tabular-nums text-muted-foreground">{i.reorderLevel}</TableCell>
                         {showValue && <TableCell className="text-right tabular-nums">{fmt.currency(i.costPerUnit)}</TableCell>}
                         {showValue && <TableCell className="text-right tabular-nums">{fmt.currency(Number(i.currentStock) * Number(i.costPerUnit))}</TableCell>}
-                        <TableCell><AdjustStockDialog branchId={branchId} ingredient={i} /></TableCell>
+                        <TableCell>
+                          <div className="flex items-center justify-end gap-1">
+                            <AdjustStockDialog branchId={branchId} ingredient={i} />
+                            {i.isActive === false ? (
+                              <button
+                                type="button"
+                                title={translate("Put back in the list")}
+                                aria-label={translate("Put back in the list")}
+                                onClick={() =>
+                                  restoreItem.mutate(
+                                    { id: i.id, dto: { isActive: true } },
+                                    { onSuccess: () => toast.success(translate("{name} is back in the list", { name: i.name })) },
+                                  )
+                                }
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                              >
+                                <RotateCcw className="h-4 w-4" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                title={translate("Remove item")}
+                                aria-label={translate("Remove item")}
+                                onClick={() => setToRemove(i)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </TableCell>
                       </TableRow>
                     );
                   })}
@@ -220,6 +267,38 @@ function InventoryView() {
           <p className="text-sm text-muted-foreground">{ingredients && ingredients.length ? translate("Clear the filters to see everything.") : translate("Add your raw materials and the dishes you make in the kitchen to start tracking stock.")}</p>
         </Card>
       )}
+      <Dialog open={!!toRemove} onOpenChange={(open) => { if (!open) setToRemove(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{translate("Remove {name}?", { name: toRemove?.name ?? "" })}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {translate("It comes off the stock list. If it already has stock history, the history is kept and the item is hidden instead of erased — tick \"Show removed items\" to bring it back.")}
+          </p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setToRemove(null)}>{translate("Cancel")}</Button>
+            <Button
+              variant="destructive"
+              disabled={removeItem.isPending}
+              onClick={() => {
+                const item = toRemove;
+                if (!item) return;
+                removeItem.mutate(item.id, {
+                  onSuccess: (res) => {
+                    setToRemove(null);
+                    toast.success(res?.hidden
+                      ? translate("{name} removed from the list", { name: item.name })
+                      : translate("{name} deleted", { name: item.name }));
+                  },
+                  onError: (e) => toast.error(e instanceof Error ? e.message : translate("Could not remove this item")),
+                });
+              }}
+            >
+              {translate("Remove item")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -233,6 +233,19 @@ export function useUpdateIngredient(branchId: string | null) {
   });
 }
 
+export function useDeleteIngredient(branchId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    // The API deletes an unused stock item outright and hides one that has
+    // stock history, so the row leaves the list either way.
+    mutationFn: (id: string) =>
+      api.delete<{ ok: boolean; hidden?: boolean }>(
+        `/inventory/ingredients/${id}?branchId=${branchId}`,
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory", "ingredients", branchId] }),
+  });
+}
+
 export function useAdjustStock(branchId: string | null) {
   const qc = useQueryClient();
   return useMutation({

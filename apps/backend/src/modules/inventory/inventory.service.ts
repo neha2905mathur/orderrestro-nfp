@@ -56,25 +56,41 @@ export class InventoryService {
 
   async deleteIngredient(branchId: string, id: string) {
     await this.getIngredient(branchId, id);
-    const evidence = await this.prisma.allergenSubject.findUnique({
-      where: { ingredientId: id },
-      select: { id: true },
-    });
-    if (evidence) {
-      throw new BadRequestException(
-        'Ingredient has allergen evidence on record — deactivate instead of deleting',
-      );
-    }
     const usedInRecipe = await this.prisma.recipeIngredient.count({
       where: { ingredientId: id },
     });
     if (usedInRecipe > 0) {
       throw new BadRequestException(
-        'Ingredient is used in a menu item recipe — remove it from every recipe first',
+        'Ingredient is used in a menu item recipe — remove it from every recipe first, or hide it from the list',
       );
     }
-    await this.prisma.ingredient.delete({ where: { id } });
-    return { ok: true };
+    const evidence = await this.prisma.allergenSubject.findUnique({
+      where: { ingredientId: id },
+      select: { id: true },
+    });
+    // Anything that keeps a record of this item — stock movements, batches,
+    // journal lines, purchases, allergen evidence — blocks a hard delete at the
+    // database. Hiding it takes it out of the stock list while the ledger stays
+    // intact and the item can be brought back later.
+    if (evidence) return this.hideIngredient(id);
+    try {
+      await this.prisma.ingredient.delete({ where: { id } });
+      return { ok: true, hidden: false };
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2003') {
+        return this.hideIngredient(id);
+      }
+      throw error;
+    }
+  }
+
+  /** Take a stock item out of the list without touching its history. */
+  private async hideIngredient(id: string) {
+    await this.prisma.ingredient.update({
+      where: { id },
+      data: { isActive: false },
+    });
+    return { ok: true, hidden: true };
   }
 
   async lowStockIngredients(branchId: string) {
