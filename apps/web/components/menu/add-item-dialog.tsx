@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/context";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { ItemOptionsEditor, problemWithDrafts, saveOptionDrafts, type GroupDraft
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useCourses,
+  useCreateCategory,
   useCreateMenuItem,
   useStations,
   useUploadItemImage,
@@ -46,6 +47,10 @@ export function AddItemDialog({
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState<string>("");
+  // Creating a category without leaving the item form: the dropdown offers
+  // "+ New category" so a missing category never means abandoning the item.
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [stationId, setStationId] = useState<string>("");
   const [defaultCourseId, setDefaultCourseId] = useState<string>("");
   const [price, setPrice] = useState("");
@@ -65,6 +70,7 @@ export function AddItemDialog({
   const { data: courses } = useCourses(branchId);
   const { data: settings } = useDisplaySettings(branchId);
   const createItem = useCreateMenuItem(branchId);
+  const createCategory = useCreateCategory(branchId);
   const uploadImage = useUploadItemImage();
   const priceLabel =
     settings?.branch.taxMode === "EXCLUSIVE" ? "Price (excl. tax)" : "Price (incl. tax)";
@@ -158,6 +164,7 @@ export function AddItemDialog({
   };
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -237,7 +244,16 @@ export function AddItemDialog({
 
             <div className="flex flex-col gap-2">
               <Label>{t("Category")}</Label>
-              <Select value={categoryId} onValueChange={(v) => setCategoryId(v ?? "")}>
+              <Select
+                value={categoryId}
+                onValueChange={(v) => {
+                  if (v === "__new_category__") {
+                    setNewCategoryOpen(true);
+                    return;
+                  }
+                  setCategoryId(v ?? "");
+                }}
+              >
                 <SelectTrigger className="rounded-xl">
                   <SelectValue placeholder={t("Select category")} />
                 </SelectTrigger>
@@ -247,6 +263,11 @@ export function AddItemDialog({
                       {c.name}
                     </SelectItem>
                   ))}
+                  <SelectItem value="__new_category__">
+                    <span className="flex items-center gap-1.5 font-medium text-primary">
+                      <Plus className="h-3.5 w-3.5" /> {t("New category")}
+                    </span>
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -379,5 +400,63 @@ export function AddItemDialog({
         </form>
       </DialogContent>
     </Dialog>
+
+    {/* Sits above the item form so a missing category is one tap away. */}
+    <Dialog open={newCategoryOpen} onOpenChange={setNewCategoryOpen}>
+      <DialogContent>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = newCategoryName.trim();
+            if (!trimmed) return;
+            createCategory.mutate(
+              { name: trimmed, sortOrder: 0, isActive: true, showOnWebsite: true },
+              {
+                onSuccess: (created) => {
+                  const id = (created as { id?: string } | undefined)?.id;
+                  if (id) setCategoryId(id);
+                  toast.success(t("\"{name}\" category added", { name: trimmed }));
+                  setNewCategoryName("");
+                  setNewCategoryOpen(false);
+                },
+                onError: (err) =>
+                  toast.error(
+                    err instanceof ApiError ? err.message : t("Could not add category"),
+                  ),
+              },
+            );
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{t("New category")}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-2 py-4">
+            <Label htmlFor="new-category-name">{t("Name")}</Label>
+            <Input
+              id="new-category-name"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder={t("e.g. Starters")}
+              required
+              autoFocus
+              className="rounded-xl"
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("Added to your menu right away and picked for this item.")}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="submit"
+              disabled={createCategory.isPending}
+              className="w-full sm:w-auto h-10 px-5 rounded-xl font-semibold active:scale-95 transition-transform shadow-xs"
+            >
+              {createCategory.isPending ? t("Adding…") : t("Add category")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
