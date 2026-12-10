@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "Sie können bewerten, sobald Ihre Bestellung abgeschlossen und bezahlt ist",
   "Thank you, this order was already rated": "Vielen Dank, diese Bestellung wurde bereits bewertet",
   "signup.closedTitle": "Registrierung geschlossen",
-  "signup.closedBody": "Diese OrderRestro-Installation wurde bereits eingerichtet. Bitte melden Sie sich an oder wenden Sie sich für den Zugang an den Administrator des Restaurants.",
+  "signup.closedBody": "Diese Anshul Software-Installation wurde bereits eingerichtet. Bitte melden Sie sich an oder wenden Sie sich für den Zugang an den Administrator des Restaurants.",
   "signup.statusError": "Der Server ist gerade nicht erreichbar, daher ist die Registrierung nicht möglich. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "signup.retry": "Erneut versuchen",
   "signup.setupToken": "Einrichtungs-Token",

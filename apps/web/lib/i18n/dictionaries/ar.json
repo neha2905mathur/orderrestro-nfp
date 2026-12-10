@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "يمكنك التقييم بعد اكتمال طلبك ودفعه",
   "Thank you, this order was already rated": "شكرًا لك، فقد سبق تقييم هذا الطلب",
   "signup.closedTitle": "التسجيل مغلق",
-  "signup.closedBody": "تم إعداد نسخة OrderRestro هذه بالفعل. يُرجى تسجيل الدخول أو التواصل مع مسؤول المطعم للحصول على صلاحية الوصول.",
+  "signup.closedBody": "تم إعداد نسخة Anshul Software هذه بالفعل. يُرجى تسجيل الدخول أو التواصل مع مسؤول المطعم للحصول على صلاحية الوصول.",
   "signup.statusError": "تعذّر الوصول إلى الخادم حاليًا، لذا فإن التسجيل غير متاح. تحقق من الاتصال وحاول مرة أخرى.",
   "signup.retry": "حاول مرة أخرى",
   "signup.setupToken": "رمز الإعداد",

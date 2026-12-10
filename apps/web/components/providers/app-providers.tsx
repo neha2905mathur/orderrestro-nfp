@@ -24,6 +24,14 @@ export function AppProviders({ children, nonce }: { children: React.ReactNode; n
     return persistOfflineCache(queryClient);
   }, [queryClient]);
 
+  // Background notifications: register the push service worker on every page
+  // so a device that already said yes keeps receiving alerts with the site
+  // closed. It caches nothing; kiosk pages keep their own narrower worker.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
+  }, []);
+
   return (
     <ThemeProvider nonce={nonce} attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
       <I18nProvider>

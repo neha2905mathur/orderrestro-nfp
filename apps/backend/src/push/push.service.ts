@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PrismaService } from '../prisma/prisma.service';
+import { WebPushService } from './web-push.service';
 
 interface ServiceAccount {
   project_id: string;
@@ -34,7 +35,10 @@ export class PushService {
   private account: ServiceAccount | null | undefined;
   private cached: { token: string; expires: number } | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly webPush: WebPushService,
+  ) {}
 
   private load(): ServiceAccount | null {
     if (this.account !== undefined) return this.account;
@@ -98,7 +102,19 @@ export class PushService {
 
   /** Fire and forget: never throws. */
   sendToUsers(userIds: string[], msg: PushMessage): void {
-    if (userIds.length === 0 || !this.enabled) return;
+    if (userIds.length === 0) return;
+    // Browsers first: web push does not depend on Firebase being configured,
+    // so a restaurant that never installed the mobile app still gets alerts.
+    this.webPush.sendToUsers(userIds, {
+      title: msg.title,
+      body: msg.body,
+      path: msg.path,
+      tag: msg.data?.entityId
+        ? `${msg.data.type}:${msg.data.entityId}`
+        : undefined,
+      data: msg.data,
+    });
+    if (!this.enabled) return;
     void this.deliver(userIds, msg).catch((e: Error) =>
       this.log.warn(`Push failed: ${e.message}`),
     );

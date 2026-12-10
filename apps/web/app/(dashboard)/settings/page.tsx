@@ -12,6 +12,7 @@ import {
   type TaxRegime,
 } from "@nodedr-restaurant/types";
 import { KioskCard } from "@/components/settings/kiosk-card";
+import { WebPushCard } from "@/components/settings/web-push-card";
 import { KitchenTicketsCard } from "@/components/settings/kitchen-tickets-card";
 import { MobileAppCard } from "@/components/settings/mobile-app-card";
 import { PrinterDiagnosticsCard } from "@/components/settings/printer-diagnostics-card";
@@ -83,6 +84,7 @@ export default function SettingsPage() {
       {data && <ReservationEmailsCard key={`reservation-emails-${data.branch.id}`} branchId={branchId} branch={data.branch} />}
 
       <NotificationSettingsCard />
+      <WebPushCard />
 
       <BluetoothPrinterCard />
       <PrinterDiagnosticsCard />
@@ -337,7 +339,7 @@ function GeneralSettingsForm({
                 </button>
               )}
               <p className="text-xs text-muted-foreground">
-                {t("Shows in the app sidebar and login screen instead of the OrderRestro mark. Square, at least 256×256px, PNG with a transparent background works best.")}
+                {t("Shows in the app sidebar and login screen instead of the Anshul Software mark. Square, at least 256×256px, PNG with a transparent background works best.")}
               </p>
             </div>
           </div>

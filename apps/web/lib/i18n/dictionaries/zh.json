@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "订单完成并付款后即可评分",
   "Thank you, this order was already rated": "谢谢，此订单已经评过分了",
   "signup.closedTitle": "注册已关闭",
-  "signup.closedBody": "此 OrderRestro 已完成初始设置。请登录，或联系餐厅管理员获取访问权限。",
+  "signup.closedBody": "此 Anshul Software 已完成初始设置。请登录，或联系餐厅管理员获取访问权限。",
   "signup.statusError": "目前无法连接到服务器，因此暂时不能注册。请检查网络连接后重试。",
   "signup.retry": "重试",
   "signup.setupToken": "设置令牌",

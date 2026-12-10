@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "ご注文が完了し、お支払いが済むと評価できます",
   "Thank you, this order was already rated": "ありがとうございます。この注文はすでに評価済みです",
   "signup.closedTitle": "新規登録は受け付けていません",
-  "signup.closedBody": "このOrderRestroはすでにセットアップ済みです。ログインするか、レストランの管理者にアクセス権をお問い合わせください。",
+  "signup.closedBody": "このAnshul Softwareはすでにセットアップ済みです。ログインするか、レストランの管理者にアクセス権をお問い合わせください。",
   "signup.statusError": "現在サーバーに接続できないため、新規登録をご利用いただけません。接続を確認して、もう一度お試しください。",
   "signup.retry": "もう一度試す",
   "signup.setupToken": "セットアップトークン",

@@ -632,7 +632,7 @@ export default function PublicMenuPage({
           <LanguageSwitcher compact />
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <img src="/logo.png" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         <div role="status" className="flex flex-col items-center gap-3">
           <UtensilsCrossed className="h-12 w-12 text-muted-foreground" aria-hidden />
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.tableInUseTitle")}</h1>
@@ -658,7 +658,7 @@ export default function PublicMenuPage({
     return (
       <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <img src="/logo.png" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
           <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden />
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.waitingConfirmTitle")}</h1>
@@ -672,7 +672,7 @@ export default function PublicMenuPage({
     return (
       <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <img src="/logo.png" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         <div role="status" aria-live="polite" className="flex flex-col items-center gap-3">
           <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden />
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.confirmingPaymentTitle")}</h1>
@@ -686,7 +686,7 @@ export default function PublicMenuPage({
     return (
       <div lang={LOCALE_TAGS[locale]} className={`flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center ${GREEN_ACCENT}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <img src="/logo.png" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         <div role="alert" className="flex flex-col items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.paymentFailedTitle")}</h1>
           <p className="max-w-sm text-sm text-muted-foreground">{t("order.paymentFailedDesc")}</p>
@@ -867,7 +867,7 @@ export default function PublicMenuPage({
           <LanguageSwitcher compact />
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-        <img src="/logo.jpg" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
+        <img src="/logo.png" alt="Neha Food Point" className="h-16 w-16 rounded-2xl object-cover shadow-md" />
         {isLoading ? (
           <Skeleton className="h-7 w-40" />
         ) : (
@@ -931,7 +931,7 @@ export default function PublicMenuPage({
         ) : (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- static public asset */}
-            <img src="/logo.jpg" alt="Neha Food Point" className="mx-auto h-16 w-16 rounded-2xl object-cover shadow-md" />
+            <img src="/logo.png" alt="Neha Food Point" className="mx-auto h-16 w-16 rounded-2xl object-cover shadow-md" />
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
               {data?.branchName}
             </h1>

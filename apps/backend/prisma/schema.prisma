@@ -380,6 +380,7 @@ model User {
   notifications Notification[] @relation("NotificationRecipient")
   posDevices    PosDevice[]
   deviceTokens  DeviceToken[]
+  webPushSubscriptions WebPushSubscription[]
 
   purchaseOrdersCreated   PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   goodsReceiptsReceived   GoodsReceipt[]       @relation("GoodsReceiptReceivedBy")
@@ -3174,6 +3175,25 @@ model DeviceToken {
 
   @@index([userId])
   @@map("device_tokens")
+}
+
+// A browser or installed-PWA subscription for background web push (VAPID).
+// One row per browser: the same person can be subscribed on a phone and on
+// the shop's tablet, and each is removed when its push service says gone.
+model WebPushSubscription {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint   String   @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  lastError  String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("web_push_subscriptions")
 }
 
 // ---------------------------------------------------------------------------

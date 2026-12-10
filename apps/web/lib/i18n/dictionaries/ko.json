@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "주문이 완료되고 결제된 뒤에 평가할 수 있어요",
   "Thank you, this order was already rated": "감사합니다. 이 주문은 이미 평가되었어요",
   "signup.closedTitle": "가입이 닫혀 있어요",
-  "signup.closedBody": "이 OrderRestro는 이미 설정이 끝났어요. 로그인하거나 접근 권한은 레스토랑 관리자에게 문의하세요.",
+  "signup.closedBody": "이 Anshul Software는 이미 설정이 끝났어요. 로그인하거나 접근 권한은 레스토랑 관리자에게 문의하세요.",
   "signup.statusError": "지금은 서버에 연결할 수 없어서 가입할 수 없어요. 연결을 확인한 뒤 다시 시도해 주세요.",
   "signup.retry": "다시 시도",
   "signup.setupToken": "설정 토큰",

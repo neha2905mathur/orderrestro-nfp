@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "Siparişiniz tamamlanıp ödendikten sonra değerlendirme yapabilirsiniz",
   "Thank you, this order was already rated": "Teşekkürler, bu sipariş zaten değerlendirilmiş",
   "signup.closedTitle": "Kayıt kapalı",
-  "signup.closedBody": "Bu OrderRestro kurulumu zaten yapılmış. Lütfen giriş yapın ya da erişim için restoran yöneticisine başvurun.",
+  "signup.closedBody": "Bu Anshul Software kurulumu zaten yapılmış. Lütfen giriş yapın ya da erişim için restoran yöneticisine başvurun.",
   "signup.statusError": "Sunucuya şu anda ulaşılamıyor, bu yüzden kayıt yapılamıyor. Bağlantıyı kontrol edip tekrar deneyin.",
   "signup.retry": "Tekrar dene",
   "signup.setupToken": "Kurulum belirteci",

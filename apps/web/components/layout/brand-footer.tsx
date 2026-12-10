@@ -7,14 +7,14 @@ export function BrandFooter({ collapsed = false }: { collapsed?: boolean }) {
   if (collapsed) {
     return (
       <div className="border-t border-sidebar-border px-1 py-3 text-center">
-        <span className="text-[10px] font-medium leading-tight text-sidebar-foreground/70">{t("Anshul Software System")}</span>
+        <span className="text-[10px] font-medium leading-tight text-sidebar-foreground/70">{t("Anshul Software")}</span>
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-1.5 border-t border-sidebar-border px-4 py-3">
       <span className="text-left text-xs font-semibold leading-tight text-sidebar-foreground/80">
-        {t("Anshul Software System")}
+        {t("Anshul Software")}
       </span>
       <a
         href="https://github.com/neha2905mathur/orderrestro-nfp"

@@ -374,7 +374,7 @@
   "You can rate once your order is complete and paid": "Bạn có thể đánh giá sau khi đơn hoàn tất và đã thanh toán",
   "Thank you, this order was already rated": "Cảm ơn bạn, đơn này đã được đánh giá",
   "signup.closedTitle": "Đã đóng đăng ký",
-  "signup.closedBody": "Bản cài đặt OrderRestro này đã được thiết lập. Vui lòng đăng nhập hoặc liên hệ quản trị viên nhà hàng để được cấp quyền truy cập.",
+  "signup.closedBody": "Bản cài đặt Anshul Software này đã được thiết lập. Vui lòng đăng nhập hoặc liên hệ quản trị viên nhà hàng để được cấp quyền truy cập.",
   "signup.statusError": "Hiện không kết nối được với máy chủ nên chưa thể đăng ký. Hãy kiểm tra kết nối rồi thử lại.",
   "signup.retry": "Thử lại",
   "signup.setupToken": "Mã thiết lập",
