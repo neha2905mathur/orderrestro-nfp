@@ -20,8 +20,8 @@ export const metadata: Metadata = {
   manifest: "/manifest.json",
   robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
   icons: {
-    icon: [{ url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" }],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    icon: [{ url: "/icons/favicon-32-v2.png", sizes: "32x32", type: "image/png" }],
+    apple: [{ url: "/icons/icon-192-v2.png", sizes: "192x192", type: "image/png" }],
   },
 };
 

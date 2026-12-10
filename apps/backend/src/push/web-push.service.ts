@@ -21,8 +21,8 @@ export interface WebPushMessage {
   data?: Record<string, string>;
 }
 
-const ICON = '/icons/icon-192.png';
-const BADGE = '/icons/badge-96.png';
+const ICON = '/icons/icon-192-v2.png';
+const BADGE = '/icons/badge-96-v2.png';
 const IMAGE = '/icons/notif-image.png';
 
 /**
