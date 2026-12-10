@@ -114,11 +114,14 @@ export type StaffRole = (typeof STAFF_ROLES)[number];
 // Default permission bundles per role — seeded on first boot, but every
 // permission remains individually toggleable afterward (stored per-role in
 // the DB, this is just the initial grant set).
+// Answering an incoming order (accept / decline) is the owner's or an
+// administrator's call alone: staff roles create and run orders, but the
+// kitchen only receives an order after the front office accepts it.
 export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
   OWNER: PERMISSIONS.map((p) => p.key),
   ADMINISTRATOR: PERMISSIONS.map((p) => p.key),
   RESTAURANT_MANAGER: [
-    "sales.view", "orders.create", "orders.edit", "orders.cancel", "orders.accept",
+    "sales.view", "orders.create", "orders.edit", "orders.cancel",
     "discounts.apply", "discounts.unlimited", "bills.print", "tables.manage", "tables.view", "menu.manage", "menu.view",
     "inventory.manage", "reports.access", "kds.manage",
     "reservations.manage", "customers.manage", "refunds.process",
@@ -126,18 +129,18 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
     "menu.price", "table.session", "ratings.view", "nfc.manage", "tiffin.manage", "lounge.manage",
   ],
   CASHIER: [
-    "table.session", "orders.create", "orders.edit", "orders.accept", "bills.print", "discounts.apply",
+    "table.session", "orders.create", "orders.edit", "bills.print", "discounts.apply",
     "sales.view", "customers.manage", "dashboard.sales.view",
     "menu.view", "tables.view", "expenses.submit",
   ],
   // Waiters read the menu and floor plan and run orders; they cannot edit
   // either, and have no revenue access.
-  WAITER: ["table.session", "orders.create", "orders.edit", "orders.accept", "tables.view", "menu.view", "bills.print"],
+  WAITER: ["table.session", "orders.create", "orders.edit", "tables.view", "menu.view", "bills.print"],
   // The kitchen cooks what the front of house accepted; it never accepts or
   // rejects incoming orders itself (owner's rule: admin confirms first).
   KITCHEN_STAFF: ["kds.manage", "production.record", "production.post"],
   CHEF: ["kds.manage", "menu.manage", "menu.view", "production.record", "production.post", "production.quality"],
-  BARTENDER: ["orders.create", "orders.accept", "kds.manage", "menu.view", "tables.view"],
+  BARTENDER: ["orders.create", "kds.manage", "menu.view", "tables.view"],
   DELIVERY_STAFF: ["orders.edit", "delivery.manage", "delivery.rider"],
   ACCOUNTANT: ["sales.view", "dashboard.sales.view", "reports.access", "reports.financial.view", "data.export", "accounting.manage"],
   INVENTORY_MANAGER: ["inventory.manage", "reports.access"],

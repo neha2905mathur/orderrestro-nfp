@@ -659,14 +659,15 @@ export class PublicMenuService {
   /** Live status of the table's current tab, for the guest's QR page. */
   async getStatus(qrToken: string, sessionToken?: string, orderToken?: string) {
     const table = await this.resolveTable(qrToken);
-    let trusted = true;
-    if (table.floor.branch.restaurant.requireTableSession) {
-      try {
-        await this.sessions.assertGrant(table.id, sessionToken);
-      } catch {
-        trusted = false;
-      }
+    // The visit grant is worth knowing even when sessions are optional: it is
+    // how this device proves it belongs to the table's current visit.
+    let granted = true;
+    try {
+      await this.sessions.assertGrant(table.id, sessionToken);
+    } catch {
+      granted = false;
     }
+    const trusted = granted || !table.floor.branch.restaurant.requireTableSession;
     // While the table is not Available, only the device holding this visit's
     // proof may see the live order; every other phone scanning the
     // same QR gets "table in use" until the staff free the table.
@@ -678,7 +679,26 @@ export class PublicMenuService {
       );
       if (!allowed) return { order: null, openRequests: [], tableInUse: true };
     }
-    const order = await this.prisma.order.findFirst({
+    const orderSelect = {
+      id: true,
+      orderNumber: true,
+      status: true,
+      acceptance: true,
+      payIntent: true,
+      heldForPayment: true,
+      totalAmount: true,
+      items: {
+        select: {
+          id: true,
+          menuItemId: true,
+          nameSnapshot: true,
+          quantity: true,
+          status: true,
+        },
+      },
+      kots: { select: { status: true } },
+    } as const;
+    const found = await this.prisma.order.findFirst({
       where: {
         tableId: table.id,
         OR: [
@@ -697,26 +717,25 @@ export class PublicMenuService {
         ],
       },
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        acceptance: true,
-        payIntent: true,
-        heldForPayment: true,
-        totalAmount: true,
-        items: {
-          select: {
-            id: true,
-            menuItemId: true,
-            nameSnapshot: true,
-            quantity: true,
-            status: true,
-          },
-        },
-        kots: { select: { status: true } },
-      },
+      select: orderSelect,
     });
+    // A cancellation is only this device's news. The guest whose order it was
+    // keeps the red screen (their visit grant or per-order token proves it),
+    // while a phone that merely scans the same table afterwards sees the
+    // normal name/menu flow instead of somebody else's cancelled order.
+    let order = found;
+    if (
+      found &&
+      found.status === 'CANCELLED' &&
+      !granted &&
+      !(orderToken && this.ratings.ownsOrder(orderToken, found.id))
+    ) {
+      order = await this.prisma.order.findFirst({
+        where: { tableId: table.id, status: { in: ['OPEN', 'BILLED'] } },
+        orderBy: { createdAt: 'desc' },
+        select: orderSelect,
+      });
+    }
     const requests = await this.prisma.tableRequest.findMany({
       where: { tableId: table.id, resolvedAt: null },
       select: { type: true },
