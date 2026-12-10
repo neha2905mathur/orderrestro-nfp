@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/lib/i18n/context";
 import { ImagePlus, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +51,9 @@ export function AddItemDialog({
   // "+ New category" so a missing category never means abandoning the item.
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  // The freshly created category, held until the refetched list carries it:
+  // the picker can only show a value that is already one of its items.
+  const [pendingCategoryId, setPendingCategoryId] = useState<string | null>(null);
   const [stationId, setStationId] = useState<string>("");
   const [defaultCourseId, setDefaultCourseId] = useState<string>("");
   const [price, setPrice] = useState("");
@@ -71,6 +74,14 @@ export function AddItemDialog({
   const { data: settings } = useDisplaySettings(branchId);
   const createItem = useCreateMenuItem(branchId);
   const createCategory = useCreateCategory(branchId);
+
+  // Once the refetched category list contains the one just created, select it.
+  useEffect(() => {
+    if (pendingCategoryId && categories.some((c) => c.id === pendingCategoryId)) {
+      setCategoryId(pendingCategoryId);
+      setPendingCategoryId(null);
+    }
+  }, [pendingCategoryId, categories]);
   const uploadImage = useUploadItemImage();
   const priceLabel =
     settings?.branch.taxMode === "EXCLUSIVE" ? "Price (excl. tax)" : "Price (incl. tax)";
@@ -414,7 +425,7 @@ export function AddItemDialog({
               {
                 onSuccess: (created) => {
                   const id = (created as { id?: string } | undefined)?.id;
-                  if (id) setCategoryId(id);
+                  if (id) setPendingCategoryId(id);
                   toast.success(t("\"{name}\" category added", { name: trimmed }));
                   setNewCategoryName("");
                   setNewCategoryOpen(false);
