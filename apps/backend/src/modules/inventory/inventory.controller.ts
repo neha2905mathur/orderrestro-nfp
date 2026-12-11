@@ -249,6 +249,17 @@ export class InventoryController {
   // --- Suppliers ----------------------------------------------------------------
 
   @Auth('inventory.manage')
+  @Get('suppliers/:id/ledger')
+  async supplierLedger(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.supplierInvoicesService.supplierLedger(branchId, id);
+  }
+
+  @Auth('inventory.manage')
   @Get('suppliers')
   async listSuppliers(
     @CurrentUser() user: SessionUser,

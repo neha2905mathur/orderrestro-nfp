@@ -579,6 +579,43 @@ export function useRecordSupplierPayment(branchId: string | null) {
   });
 }
 
+export interface SupplierLedgerBill {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  dueDate: string | null;
+  totalAmount: number;
+  amountPaid: number;
+  creditedAmount: number;
+  outstanding: number;
+  status: string;
+}
+
+export interface SupplierLedgerPayment {
+  id: string;
+  invoiceNumber: string;
+  amount: number;
+  paymentMethod: string;
+  reference: string | null;
+  paidAt: string;
+}
+
+export interface SupplierLedger {
+  supplier: { id: string; name: string; phone: string | null; gstNumber: string | null };
+  bills: SupplierLedgerBill[];
+  payments: SupplierLedgerPayment[];
+  totals: { billed: number; paid: number; credited: number; outstanding: number };
+}
+
+/** What one supplier is owed: bills, payments and the open balance. */
+export function useSupplierLedger(branchId: string | null, supplierId: string | null) {
+  return useQuery({
+    queryKey: ["inventory", "supplier-ledger", branchId, supplierId],
+    queryFn: () => api.get<SupplierLedger>(`/inventory/suppliers/${supplierId}/ledger?branchId=${branchId}`),
+    enabled: !!branchId && !!supplierId,
+  });
+}
+
 export function useSupplierPerformance(branchId: string | null, supplierId: string | null) {
   return useQuery({
     queryKey: ["inventory", "supplier-performance", branchId, supplierId],

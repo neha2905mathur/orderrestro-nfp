@@ -14,6 +14,76 @@ import { round2 } from '../../common/money';
 export class SupplierInvoicesService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Everything billed to and paid to one supplier: the bills, the payments
+   * against them, and what is still open. Read-only; payments are recorded
+   * per invoice through the existing endpoint.
+   */
+  async supplierLedger(branchId: string, supplierId: string) {
+    const supplier = await this.prisma.supplier.findFirst({
+      where: { id: supplierId, branchId },
+      select: { id: true, name: true, phone: true, gstNumber: true },
+    });
+    if (!supplier) throw new NotFoundException('Supplier not found');
+    const invoices = await this.prisma.supplierInvoice.findMany({
+      where: { branchId, supplierId, status: { not: 'CANCELLED' } },
+      orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        invoiceNumber: true,
+        invoiceDate: true,
+        dueDate: true,
+        totalAmount: true,
+        amountPaid: true,
+        creditedAmount: true,
+        status: true,
+        payments: {
+          orderBy: { paidAt: 'desc' },
+          select: { id: true, amount: true, paymentMethod: true, reference: true, paidAt: true },
+        },
+      },
+    });
+    const bills = invoices.map((i) => {
+      const total = Number(i.totalAmount);
+      const paid = Number(i.amountPaid);
+      const credited = Number(i.creditedAmount);
+      return {
+        id: i.id,
+        invoiceNumber: i.invoiceNumber,
+        invoiceDate: i.invoiceDate.toISOString().slice(0, 10),
+        dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
+        totalAmount: round2(total),
+        amountPaid: round2(paid),
+        creditedAmount: round2(credited),
+        outstanding: round2(Math.max(0, total - paid - credited)),
+        status: i.status,
+      };
+    });
+    const payments = invoices
+      .flatMap((i) =>
+        i.payments.map((p) => ({
+          id: p.id,
+          invoiceNumber: i.invoiceNumber,
+          amount: round2(Number(p.amount)),
+          paymentMethod: p.paymentMethod,
+          reference: p.reference,
+          paidAt: p.paidAt.toISOString(),
+        })),
+      )
+      .sort((a, b) => (a.paidAt < b.paidAt ? 1 : -1));
+    return {
+      supplier,
+      bills,
+      payments,
+      totals: {
+        billed: round2(bills.reduce((sum, b) => sum + b.totalAmount, 0)),
+        paid: round2(bills.reduce((sum, b) => sum + b.amountPaid, 0)),
+        credited: round2(bills.reduce((sum, b) => sum + b.creditedAmount, 0)),
+        outstanding: round2(bills.reduce((sum, b) => sum + b.outstanding, 0)),
+      },
+    };
+  }
+
   listInvoices(branchId: string, supplierId?: string) {
     return this.prisma.supplierInvoice.findMany({
       where: { branchId, ...(supplierId ? { supplierId } : {}) },
