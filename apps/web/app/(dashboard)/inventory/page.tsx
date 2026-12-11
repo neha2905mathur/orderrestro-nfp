@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast";
 import { AddIngredientDialog } from "@/components/inventory/add-ingredient-dialog";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { EditItemDialog } from "@/components/inventory/edit-item-dialog";
+import { StockStepper } from "@/components/inventory/stock-stepper";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -229,6 +230,7 @@ function InventoryView() {
                         {showValue && <TableCell className="text-right tabular-nums">{fmt.currency(Number(i.currentStock) * Number(i.costPerUnit))}</TableCell>}
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">
+                            <StockStepper branchId={branchId} id={i.id} name={i.name} unit={i.unit} />
                             <AdjustStockDialog branchId={branchId} ingredient={i} />
                             <EditItemDialog branchId={branchId} item={i} />
                             {i.isActive === false ? (

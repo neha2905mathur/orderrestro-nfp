@@ -125,7 +125,19 @@ export function AddIngredientDialog({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-opening">{t("Quantity in stock")}</Label>
-              <Input id="i-opening" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder={t("opening count in {unit}", { unit })} />
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One less")} onClick={() => setOpening(String(Math.max(0, (Number(opening) || 0) - 1)))}>-</Button>
+                <Input id="i-opening" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder={t("opening count in {unit}", { unit })} />
+                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One more")} onClick={() => setOpening(String((Number(opening) || 0) + 1))}>+</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">{t("Total quantity")}: {opening || 0} {fmt.unit(unit)}</p>
+            </div>
+            <div className="col-span-2 flex flex-col gap-1.5">
+              <Label>{t("Total price")}</Label>
+              <div className="flex h-9 items-center rounded-lg border border-border px-3 text-sm tabular-nums text-foreground">
+                {fmt.currency((Number(price) || 0) * (Number(opening) || 0))}
+              </div>
+              <p className="text-xs text-muted-foreground">{t("Price per unit × quantity")}</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-cat">{t("Category")}</Label>
