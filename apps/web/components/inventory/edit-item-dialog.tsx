@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useUpdateIngredient, type Ingredient } from "@/hooks/use-inventory";
+import { useSuppliers, useUpdateIngredient, type Ingredient } from "@/hooks/use-inventory";
+import { selectClass } from "@/components/inventory/production-entry-dialog";
 import { ApiError } from "@/lib/api";
 
 /** Price, stock count and shelf life of one stock item, editable after it is created. */
@@ -31,13 +32,16 @@ export function EditItemDialog({
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [expiry, setExpiry] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const updateItem = useUpdateIngredient(branchId);
+  const { data: suppliers } = useSuppliers(branchId);
 
   const openWithCurrent = () => {
     setPrice(Number(item.costPerUnit) ? String(Number(item.costPerUnit)) : "");
     setQuantity(Number(item.currentStock) ? String(Number(item.currentStock)) : "");
     setExpiry(item.expiryDate ? String(item.expiryDate).slice(0, 10) : "");
+    setSupplierId(item.supplierId ?? "");
     setError(null);
     setOpen(true);
   };
@@ -59,6 +63,7 @@ export function EditItemDialog({
           costPerUnit: price ? Number(price) : 0,
           openingStock: quantity ? Number(quantity) : 0,
           expiryDate: expiry || null,
+          supplierId: supplierId || null,
         },
       },
       {
@@ -102,6 +107,15 @@ export function EditItemDialog({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="edit-expiry">{t("Expiry date")}</Label>
             <Input id="edit-expiry" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="edit-supplier">{t("Supplier")}</Label>
+            <select id="edit-supplier" className={selectClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">{t("No supplier")}</option>
+              {(suppliers ?? []).filter((s) => s.isActive !== false).map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>

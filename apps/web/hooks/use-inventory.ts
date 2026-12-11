@@ -38,6 +38,9 @@ export interface Ingredient {
   costPerUnit: string;
   /** Shelf life as YYYY-MM-DD; null when the item does not track one. */
   expiryDate?: string | null;
+  /** Default supplier for this item, if one is picked. */
+  supplierId?: string | null;
+  supplier?: { id: string; name: string } | null;
   isActive: boolean;
 }
 

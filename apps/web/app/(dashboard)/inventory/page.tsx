@@ -220,7 +220,10 @@ function InventoryView() {
                             {out && <Badge variant="destructive" className="gap-1"><AlertTriangle className="h-3 w-3" />{translate("Out")}</Badge>}
                             {low && <Badge variant="outline" className="gap-1 border-warning text-warning"><AlertTriangle className="h-3 w-3" />{translate("Low")}</Badge>}
                           </div>
-                          {i.storageLocation && <span className="text-xs font-normal text-muted-foreground">{i.storageLocation}</span>}
+                          <div className="flex flex-wrap items-center gap-x-2 text-xs font-normal text-muted-foreground">
+                            {i.storageLocation && <span>{i.storageLocation}</span>}
+                            {i.supplier?.name && <span>{translate("Supplier")}: {i.supplier.name}</span>}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{fmt.quantity(i.currentStock)} <span className="text-muted-foreground">{fmt.unit(i.unit)}</span></TableCell>
                         <TableCell className="text-right tabular-nums text-muted-foreground">{i.reorderLevel}</TableCell>

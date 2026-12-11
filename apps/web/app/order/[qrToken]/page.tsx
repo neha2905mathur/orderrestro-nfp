@@ -787,11 +787,9 @@ export default function PublicMenuPage({
           {orderStatusCard && status?.order && !status.order.paid && status.order.payIntent === "ONLINE" && (
             <div className="mt-3 w-full rounded-2xl bg-card p-3 text-left">{orderStatusCard}</div>
           )}
-          {!orderDone && (
-            <div className="mt-3 w-full text-left">
-              <TimePassCard qrToken={qrToken} />
-            </div>
-          )}
+          <div className="mt-3 w-full text-left">
+            <TimePassCard qrToken={qrToken} />
+          </div>
           <Button variant="outline" className="mt-3 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setPlaced(null)}>
             {t("order.orderMore")}
           </Button>

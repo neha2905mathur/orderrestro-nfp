@@ -828,6 +828,10 @@ model Ingredient {
   // Item-level shelf life (a plain day). null = this item does not track one.
   expiryDate       DateTime? @db.Date
 
+  // Default supplier for this item (picked on the item form); null = none picked.
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -855,6 +859,7 @@ model Ingredient {
 
   @@unique([branchId, name])
   @@index([branchId])
+  @@index([supplierId])
   @@map("ingredients")
 }
 
@@ -1016,6 +1021,7 @@ model Supplier {
   quotations      SupplierQuotation[]
   invoices        SupplierInvoice[]
   purchaseReturns PurchaseReturn[]
+  ingredients     Ingredient[]
 
   @@index([branchId])
   @@map("suppliers")

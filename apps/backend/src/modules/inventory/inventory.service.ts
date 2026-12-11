@@ -36,6 +36,7 @@ export class InventoryService {
     return this.prisma.ingredient.findMany({
       where: { branchId },
       orderBy: { name: 'asc' },
+      include: { supplier: { select: { id: true, name: true } } },
     });
   }
 

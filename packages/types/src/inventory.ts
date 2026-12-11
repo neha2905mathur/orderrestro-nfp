@@ -45,6 +45,8 @@ export const ingredientSchema = z
       .union([z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()])
       .optional()
       .transform((v) => (v ? v : null)),
+    // Default supplier for this item, chosen from the branch's Suppliers list.
+    supplierId: z.string().trim().nullable().optional(),
   })
   .superRefine((v, ctx) => {
     // A shelf life is a day that has not passed yet; blank stays allowed.
