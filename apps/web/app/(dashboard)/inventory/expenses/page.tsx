@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Trash2 } from "lucide-react";
+import { Paperclip, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { selectClass } from "@/components/inventory/production-entry-dialog";
@@ -16,7 +16,9 @@ import {
   useAddStockPurchase,
   useDeleteStockPurchase,
   useIngredients,
+  usePurchaseBill,
   useStockPurchases,
+  useUploadPurchaseBill,
 } from "@/hooks/use-inventory";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
@@ -32,19 +34,28 @@ export default function ExpensesPage() {
   const { data: ingredients } = useIngredients(branchId);
   const add = useAddStockPurchase(branchId);
   const remove = useDeleteStockPurchase(branchId);
+  const uploadBill = useUploadPurchaseBill();
 
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [rate, setRate] = useState("");
   const [spentOn, setSpentOn] = useState(todayIso());
   const [supplier, setSupplier] = useState("");
+  const [gstRate, setGstRate] = useState("");
+  const [billUrl, setBillUrl] = useState<string | null>(null);
+  const [billName, setBillName] = useState<string | null>(null);
+  const [billOpenId, setBillOpenId] = useState<string | null>(null);
+  const bill = usePurchaseBill(branchId, billOpenId);
   const [error, setError] = useState<string | null>(null);
 
   const items = (ingredients ?? []).filter((i) => i.isActive !== false);
   const chosen = items.find((i) => i.id === itemId);
   const qty = Number(quantity);
   const unitRate = Number(rate);
-  const total = qty > 0 && unitRate >= 0 ? Math.round(qty * unitRate * 100) / 100 : 0;
+  const base = qty > 0 && unitRate >= 0 ? Math.round(qty * unitRate * 100) / 100 : 0;
+  const taxPercent = Number(gstRate) || 0;
+  const gstAmount = Math.round(base * taxPercent) / 100;
+  const total = Math.round((base + gstAmount) * 100) / 100;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,13 +64,24 @@ export default function ExpensesPage() {
     if (!(qty > 0)) return setError(t("Quantity must be more than zero"));
     if (!(unitRate >= 0)) return setError(t("Rate cannot be negative"));
     add.mutate(
-      { ingredientId: itemId, quantity: qty, rate: unitRate, spentOn, supplier: supplier.trim() || null },
+      {
+        ingredientId: itemId,
+        quantity: qty,
+        rate: unitRate,
+        spentOn,
+        supplier: supplier.trim() || null,
+        gstRate: taxPercent,
+        billUrl,
+      },
       {
         onSuccess: () => {
           toast.success(t("Purchase recorded"));
           setQuantity("");
           setRate("");
           setSupplier("");
+          setGstRate("");
+          setBillUrl(null);
+          setBillName(null);
         },
         onError: (err) => setError(err instanceof ApiError ? err.message : t("Could not save the purchase")),
       },
@@ -74,10 +96,11 @@ export default function ExpensesPage() {
       </div>
       <InventoryTabs />
 
-      <section aria-label={t("Spend")} className="grid grid-cols-3 gap-3">
+      <section aria-label={t("Spend")} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: t("Spent today"), value: data?.totals.today ?? "0" },
           { label: t("This month"), value: data?.totals.month ?? "0" },
+          { label: t("GST this month"), value: data?.totals.taxMonth ?? "0" },
           { label: t("All purchases"), value: data?.totals.all ?? "0" },
         ].map((s) => (
           <div key={s.label} className="flex flex-col gap-1 rounded-xl border border-border p-3 sm:p-4">
@@ -117,8 +140,45 @@ export default function ExpensesPage() {
               <Input id="ex-supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ex-gst">{t("GST rate %")}</Label>
+              <Input id="ex-gst" inputMode="decimal" value={gstRate} onChange={(e) => setGstRate(e.target.value)} placeholder="0" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>{t("GST amount")}</Label>
+              <div className="flex h-9 items-center rounded-lg border border-border px-3 text-sm tabular-nums text-foreground">{fmt.currency(gstAmount)}</div>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label>{t("Total amount")}</Label>
               <div className="flex h-9 items-center rounded-lg border border-border px-3 text-sm tabular-nums text-foreground">{fmt.currency(total)}</div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ex-bill">{t("Bill photo")}</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="ex-bill"
+                  type="file"
+                  accept="image/*"
+                  className="text-xs text-muted-foreground file:mr-2 file:rounded-md file:border file:border-border file:bg-card file:px-2 file:py-1 file:text-xs"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setBillName(file.name);
+                    uploadBill.mutate(file, {
+                      onSuccess: (res) => setBillUrl(res.url),
+                      onError: (err) => {
+                        setBillName(null);
+                        setError(err instanceof ApiError ? err.message : t("Could not upload the bill"));
+                      },
+                    });
+                  }}
+                />
+                {uploadBill.isPending && <span className="text-xs text-muted-foreground">{t("Uploading…")}</span>}
+                {billUrl && !uploadBill.isPending && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Paperclip className="h-3 w-3" />{billName ?? t("Bill attached")}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -128,6 +188,23 @@ export default function ExpensesPage() {
           </div>
         </form>
       </Card>
+
+      {billOpenId && (
+        <div role="dialog" aria-label={t("Bill")} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setBillOpenId(null)}>
+          <div className="max-h-[90vh] max-w-2xl overflow-auto rounded-xl bg-card p-3" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between gap-4">
+              <p className="text-sm font-medium text-foreground">{t("Bill")}</p>
+              <Button size="sm" variant="ghost" onClick={() => setBillOpenId(null)}>{t("Close")}</Button>
+            </div>
+            {bill.isLoading && <p className="text-sm text-muted-foreground">{t("Loading…")}</p>}
+            {bill.data?.url && (
+              // eslint-disable-next-line @next/next/no-img-element -- the bill is a stored data URI, not a remote asset
+              <img src={bill.data.url} alt={t("Bill")} className="max-h-[75vh] w-auto rounded-lg" />
+            )}
+            {bill.isError && <p className="text-sm text-destructive">{t("Could not load the bill")}</p>}
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <Skeleton className="h-40 rounded-xl" />
@@ -140,8 +217,10 @@ export default function ExpensesPage() {
                 <th className="px-3 py-2 font-medium">{t("Item")}</th>
                 <th className="px-3 py-2 text-right font-medium">{t("Quantity")}</th>
                 <th className="px-3 py-2 text-right font-medium">{t("Rate")}</th>
+                <th className="px-3 py-2 text-right font-medium">{t("GST")}</th>
                 <th className="px-3 py-2 text-right font-medium">{t("Total")}</th>
                 <th className="px-3 py-2 font-medium">{t("Supplier")}</th>
+                <th className="px-3 py-2 font-medium">{t("Bill")}</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
@@ -152,8 +231,20 @@ export default function ExpensesPage() {
                   <td className="px-3 py-2 font-medium">{p.itemName}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt.quantity(p.quantity)} <span className="text-muted-foreground">{fmt.unit(p.unit as never)}</span></td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt.currency(p.rate)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                    {Number(p.gstAmount ?? 0) > 0 ? `${fmt.currency(p.gstAmount ?? "0")}${p.gstRate ? ` (${Number(p.gstRate)}%)` : ""}` : "—"}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt.currency(p.totalAmount)}</td>
                   <td className="px-3 py-2 text-muted-foreground">{p.supplier ?? "—"}</td>
+                  <td className="px-3 py-2">
+                    {p.hasBill ? (
+                      <button type="button" className="inline-flex items-center gap-1 text-xs text-primary underline" onClick={() => setBillOpenId(p.id)}>
+                        <Paperclip className="h-3 w-3" />{t("View")}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-right">
                     <button
                       type="button"

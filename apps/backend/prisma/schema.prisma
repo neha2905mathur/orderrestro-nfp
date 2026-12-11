@@ -2509,6 +2509,11 @@ model StockPurchase {
   totalAmount  Decimal  @db.Decimal(12, 2)
   spentOn      DateTime @db.Date
   supplier     String?
+  // Tax on this bill: a rate and the money it adds. Both additive; 0 = no tax.
+  gstRate      Decimal? @db.Decimal(5, 2)
+  gstAmount    Decimal  @default(0) @db.Decimal(12, 2)
+  // The bill photo as a data URI (free hosting has no disk), or null.
+  billUrl      String?
   createdById  String?
   createdAt    DateTime @default(now())
 

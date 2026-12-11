@@ -19,6 +19,7 @@ import type {
 } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { downscaleImage } from "@/lib/downscale-image";
 
 // What the form sends: the server fills in the defaults for kind and conversions.
 export type IngredientInput = Omit<IngredientDto, "kind" | "conversions"> &
@@ -672,6 +673,11 @@ export interface StockPurchase {
   unit: string;
   rate: string;
   totalAmount: string;
+  /** Tax rate in percent, null when the bill had none. */
+  gstRate?: string | null;
+  gstAmount?: string;
+  /** True when a bill photo is attached; the picture itself loads on demand. */
+  hasBill?: boolean;
   spentOn: string;
   supplier: string | null;
   createdAt: string;
@@ -679,7 +685,7 @@ export interface StockPurchase {
 
 export interface StockPurchaseList {
   items: StockPurchase[];
-  totals: { today: string; month: string; all: string };
+  totals: { today: string; month: string; all: string; taxMonth?: string };
 }
 
 export const useStockPurchases = (branchId: string | null) =>
@@ -692,13 +698,28 @@ export const useStockPurchases = (branchId: string | null) =>
 export function useAddStockPurchase(branchId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (dto: { ingredientId: string; quantity: number; rate: number; totalAmount?: number; spentOn?: string; supplier?: string | null }) =>
+    mutationFn: (dto: { ingredientId: string; quantity: number; rate: number; totalAmount?: number; spentOn?: string; supplier?: string | null; gstRate?: number; billUrl?: string | null }) =>
       api.post<StockPurchase>(`/inventory/stock-purchases?branchId=${branchId}`, dto),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["stock-purchases"] });
       void qc.invalidateQueries({ queryKey: ["inventory", "ingredients"] });
       void qc.invalidateQueries({ queryKey: ["places"] });
     },
+  });
+}
+
+export function useUploadPurchaseBill() {
+  return useMutation({
+    mutationFn: async (file: File) =>
+      api.upload<{ url: string }>("/inventory/stock-purchases/upload-bill", await downscaleImage(file, 1200)),
+  });
+}
+
+export function usePurchaseBill(branchId: string | null, purchaseId: string | null) {
+  return useQuery({
+    queryKey: ["stock-purchase-bill", purchaseId, branchId],
+    queryFn: () => api.get<{ url: string }>(`/inventory/stock-purchases/${purchaseId}/bill?branchId=${branchId}`),
+    enabled: !!branchId && !!purchaseId,
   });
 }
 

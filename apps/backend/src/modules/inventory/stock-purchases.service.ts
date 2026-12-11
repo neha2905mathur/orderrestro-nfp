@@ -10,6 +10,10 @@ export interface StockPurchaseInput {
   /** YYYY-MM-DD; left out = today. */
   spentOn?: string;
   supplier?: string | null;
+  /** Tax rate on the bill, in percent. Left out = no tax. */
+  gstRate?: number;
+  /** The bill photo as a data URI, from the upload endpoint. */
+  billUrl?: string | null;
 }
 
 /**
@@ -35,6 +39,9 @@ export class StockPurchasesService {
       unit: r.unit,
       rate: r.rate.toString(),
       totalAmount: r.totalAmount.toString(),
+      gstRate: r.gstRate != null ? r.gstRate.toString() : null,
+      gstAmount: r.gstAmount.toString(),
+      hasBill: Boolean(r.billUrl),
       spentOn: r.spentOn.toISOString().slice(0, 10),
       supplier: r.supplier,
       createdAt: r.createdAt.toISOString(),
@@ -46,9 +53,19 @@ export class StockPurchasesService {
         .filter((i) => keep(i.spentOn))
         .reduce((sum, i) => sum + Number(i.totalAmount), 0)
         .toFixed(2);
+    const tax = (keep: (day: string) => boolean) =>
+      items
+        .filter((i) => keep(i.spentOn))
+        .reduce((sum, i) => sum + Number(i.gstAmount), 0)
+        .toFixed(2);
     return {
       items,
-      totals: { today: total((d) => d === today), month: total((d) => d.startsWith(month)), all: total(() => true) },
+      totals: {
+        today: total((d) => d === today),
+        month: total((d) => d.startsWith(month)),
+        all: total(() => true),
+        taxMonth: tax((d) => d.startsWith(month)),
+      },
     };
   }
 
@@ -65,7 +82,12 @@ export class StockPurchasesService {
     if (!item) throw new NotFoundException('Stock item not found');
     const spentOn = dto.spentOn ? new Date(`${dto.spentOn}T00:00:00.000Z`) : new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
     if (Number.isNaN(spentOn.getTime())) throw new BadRequestException('That date is not a real day');
-    const totalAmount = dto.totalAmount != null ? Number(dto.totalAmount) : Math.round(quantity * rate * 100) / 100;
+    const base = Math.round(quantity * rate * 100) / 100;
+    const gstRate = dto.gstRate != null && Number(dto.gstRate) >= 0 ? Number(dto.gstRate) : 0;
+    if (gstRate > 100) throw new BadRequestException('Tax rate cannot be more than 100%');
+    const gstAmount = Math.round(base * gstRate) / 100;
+    // A typed total wins; otherwise the bill is the base plus its tax.
+    const totalAmount = dto.totalAmount != null ? Number(dto.totalAmount) : Math.round((base + gstAmount) * 100) / 100;
 
     return this.prisma.$transaction(async (tx) => {
       const row = await tx.stockPurchase.create({
@@ -77,6 +99,9 @@ export class StockPurchasesService {
           unit: item.unit,
           rate,
           totalAmount,
+          gstRate,
+          gstAmount,
+          billUrl: dto.billUrl ?? null,
           spentOn,
           supplier: dto.supplier?.trim() || null,
           createdById: userId,
@@ -86,6 +111,17 @@ export class StockPurchasesService {
       await tx.ingredient.update({ where: { id: item.id }, data: { currentStock: { increment: quantity } } });
       return row;
     });
+  }
+
+  /** The bill photo for one purchase, fetched only when someone opens it. */
+  async getBill(branchId: string, id: string) {
+    const row = await this.prisma.stockPurchase.findFirst({
+      where: { id, branchId },
+      select: { billUrl: true },
+    });
+    if (!row) throw new NotFoundException('Purchase not found');
+    if (!row.billUrl) throw new NotFoundException('No bill on this purchase');
+    return { url: row.billUrl };
   }
 
   async remove(branchId: string, id: string) {
