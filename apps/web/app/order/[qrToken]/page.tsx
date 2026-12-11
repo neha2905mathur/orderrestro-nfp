@@ -524,7 +524,11 @@ export default function PublicMenuPage({
     const o = status?.order;
     const sameOrder = !placed || !o?.orderNumber || o.orderNumber === placed.orderNumber;
     if (o && sameOrder) seenActiveOrder.current = true;
-    if (!placed && o && !cancelledOrder) {
+    const served = o?.kitchen === "SERVED";
+    // A finished order must never re-open the confirmation screen: the status
+    // endpoint keeps returning it for the rest of the visit, and every poll
+    // would put the guest back on "Congratulations" with no way to order again.
+    if (!placed && o && !cancelledOrder && !served) {
       const mine = myOrderId === o.id || awaitingAccept === o.orderNumber || awaitingPay?.orderNumber === o.orderNumber;
       // The congratulations screen opens only on real confirmation: the
       // restaurant accepted the cash order, or Razorpay confirmed the online
@@ -539,9 +543,13 @@ export default function PublicMenuPage({
       }
     }
     if (!placed) return;
-    if ((sameOrder && o?.kitchen === "SERVED") || (seenActiveOrder.current && !o)) {
+    if ((sameOrder && served) || (seenActiveOrder.current && !o)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal order state arrives from the polling query, not from render
       setOrderDone(true);
+      // Served is the end of this order: go back to the menu so the next one
+      // can be placed without a reload.
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- terminal order state arrives from the polling query, not from render
+      setPlaced(null);
     }
   }, [status, placed, awaitingAccept, awaitingPay, myOrderId, cancelledOrder, awaitPayKey]);
 
