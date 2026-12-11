@@ -57,8 +57,15 @@ export class PublicMenuService {
         this.prisma.order.count({
           where: { tableId: table.id, status: { in: ['OPEN', 'BILLED'] } },
         }),
+        // Only a session that has not expired counts as somebody being here: an
+        // expired one left the table Occupied for good, because nothing closes
+        // it once the phone is gone.
         this.prisma.tableSession.count({
-          where: { tableId: table.id, status: 'ACTIVE' },
+          where: {
+            tableId: table.id,
+            status: 'ACTIVE',
+            expiresAt: { gt: new Date() },
+          },
         }),
       ]);
       if (openOrders === 0 && liveSessions === 0) {

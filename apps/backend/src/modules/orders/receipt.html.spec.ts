@@ -64,6 +64,17 @@ describe('receipt HTML with VERI*FACTU', () => {
     );
   });
 
+  it('prints the HSN of each line when the item has one', () => {
+    const html = buildReceiptHtml({
+      ...base,
+      order: {
+        ...base.order,
+        items: base.order.items.map((i) => ({ ...i, hsnCodeSnapshot: '996331' })),
+      },
+    });
+    expect(html).toContain('HSN 996331');
+  });
+
   it('draws an inline 35 mm QR with the legends on a paid receipt', () => {
     const html = buildReceiptHtml({
       ...base,
