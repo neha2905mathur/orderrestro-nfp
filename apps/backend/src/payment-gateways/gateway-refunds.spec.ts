@@ -95,7 +95,7 @@ function setup(
     context: jest.fn(() => ({ mode: 'LIVE', credentials: {} })),
   };
   const orders: any = { refund: jest.fn(async () => ({ id: 'ref_local' })) };
-  const svc = new GatewayPaymentsService(prisma, gateways, orders);
+  const svc = new GatewayPaymentsService(prisma, gateways, orders, { sendToRestaurant: jest.fn() } as never);
   return { svc, prisma, orders, refunds };
 }
 const go = (s: ReturnType<typeof setup>, amount = 50) =>
@@ -255,7 +255,7 @@ describe('closing a refund that needs review', () => {
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
     };
-    const svc = new GatewayPaymentsService(prisma, {} as never, {} as never);
+    const svc = new GatewayPaymentsService(prisma, {} as never, {} as never, { sendToRestaurant: jest.fn() } as never);
     return { svc, prisma };
   };
   const review = (over: Row = {}) => ({

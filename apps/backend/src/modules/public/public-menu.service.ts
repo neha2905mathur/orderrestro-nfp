@@ -573,6 +573,58 @@ export class PublicMenuService {
     return pay;
   }
 
+  /**
+   * The guest calls their own order off before the kitchen starts it. Once a
+   * ticket is cooking only the staff can cancel (they know what is already on
+   * the fire). No money has moved at this point, so there is nothing to
+   * reverse; an order that already took a payment is refused here and stays a
+   * staff/refund job.
+   */
+  async cancelOrderByGuest(
+    qrToken: string,
+    orderId: string,
+    sessionToken?: string,
+    orderToken?: string,
+    reason?: string,
+  ) {
+    const { table, order } = await this.tableOrder(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
+    const kots = await this.prisma.kot.findMany({
+      where: { orderId },
+      select: { status: true },
+    });
+    const started = kots.some(
+      (k) => k.status !== 'NEW' && k.status !== 'CANCELLED' && k.status !== 'REJECTED',
+    );
+    if (started)
+      throw new ConflictException(
+        'The kitchen has already started this order - please ask the staff to cancel it',
+      );
+    const cleaned =
+      typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+    await this.ordersService.cancelOrder(
+      order.branchId,
+      order.id,
+      order.createdById,
+      cleaned || 'Cancelled by the guest from their phone',
+      { source: 'CUSTOMER' },
+    );
+    // The counter and the kitchen hear it at once, even with the dashboard shut.
+    this.webPush.sendToRestaurant(table.floor.branch.restaurantId, {
+      title: order.orderNumber
+        ? `Order cancelled by guest ${order.orderNumber}`
+        : 'Order cancelled by guest',
+      body: `Table ${table.number} \u00b7 nothing was charged`,
+      path: '/orders',
+      tag: `cancel-${order.id}`,
+    });
+    return { cancelled: true, orderNumber: order.orderNumber };
+  }
+
   /** The guest could not pay online (or changed their mind) and will pay at the register: send it to the kitchen. */
   async switchToCash(
     qrToken: string,

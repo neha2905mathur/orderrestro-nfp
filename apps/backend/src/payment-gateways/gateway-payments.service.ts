@@ -15,6 +15,7 @@ import {
 import { round2 } from '../modules/orders/pricing';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from '../modules/orders/orders.service';
+import { WebPushService } from '../push/web-push.service';
 import {
   GatewayError,
   type GatewayModeKey,
@@ -58,6 +59,7 @@ export class GatewayPaymentsService {
     private readonly prisma: PrismaService,
     private readonly gateways: PaymentGatewaysService,
     private readonly orders: OrdersService,
+    private readonly webPush: WebPushService,
   ) {}
 
   // ----- URLs ----------------------------------------------------------------
@@ -413,6 +415,25 @@ export class GatewayPaymentsService {
       } catch (e) {
         this.logger.error(
           `Could not release order ${p.orderId} after payment: ${(e as Error).message}`,
+        );
+      }
+      // The counter hears the money land the moment it does. A push that fails
+      // must never turn a confirmed payment into "needs review", so it is
+      // isolated and fire and forget.
+      try {
+        const settled = await this.prisma.order.findUnique({
+          where: { id: p.orderId },
+          select: { orderNumber: true },
+        });
+        this.webPush.sendToRestaurant(p.restaurantId, {
+          title: `Payment received \u20b9${booked}`,
+          body: `${settled?.orderNumber ? `Order ${settled.orderNumber}` : 'Table order'} \u00b7 ${p.provider.toUpperCase()} online`,
+          path: '/orders',
+          tag: `paid-${p.id}`,
+        });
+      } catch (e) {
+        this.logger.warn(
+          `Payment received push failed for ${p.id}: ${(e as Error).message}`,
         );
       }
       return await this.prisma.gatewayPayment.update({

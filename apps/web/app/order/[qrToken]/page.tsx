@@ -188,6 +188,8 @@ export default function PublicMenuPage({
   // A cancelled order gets a full red screen with a warning sound; the guest
   // dismisses it once, and it stays dismissed for that order.
   const [ackedCancelId, setAckedCancelId] = useState<string | null>(null);
+  // "Cancel my order" - asked once before it happens, because it cannot be undone.
+  const [cancelAsk, setCancelAsk] = useState(false);
   const cancelSoundPlayed = useRef(false);
   const hdr = (orderId?: string): RequestInit => {
     const g = grantRef.current ?? grant;
@@ -399,6 +401,49 @@ export default function PublicMenuPage({
     onSuccess: () => { setPayError(null); void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] }); },
     onError: (e) => setPayError(e instanceof ApiError ? e.message : "order.changeFailed"),
   });
+
+  // The guest calls their own order off before the kitchen starts it. The
+  // server refuses once a ticket is cooking (staff then handle it) and once
+  // money has been taken (that is a refund, not a cancel).
+  const cancelMine = useMutation({
+    mutationFn: (orderId: string) => api.post(`/public/menu/${qrToken}/orders/${orderId}/cancel`, {}, hdr(orderId)),
+    onSuccess: () => {
+      setCancelAsk(false);
+      setPayError(null);
+      setPlaced(null);
+      setAwaitingAccept(null);
+      setAwaitingPay(null);
+      void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+    },
+    onError: (e) => {
+      setCancelAsk(false);
+      setPayError(e instanceof ApiError ? e.message : "order.cancelFailed");
+      void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+    },
+  });
+
+  // One ask-then-cancel block, used on both waiting screens.
+  const cancelBlock = (orderId: string) =>
+    cancelAsk ? (
+      <div className="mt-2 flex flex-col items-center gap-2">
+        <p className="max-w-sm text-sm font-medium text-foreground">{t("order.cancelConfirmDesc")}</p>
+        <div className="flex gap-2">
+          <Button variant="destructive" className="h-11" disabled={cancelMine.isPending} onClick={() => cancelMine.mutate(orderId)}>
+            {cancelMine.isPending ? t("order.cancelling") : t("order.cancelYes")}
+          </Button>
+          <Button variant="outline" className="h-11" onClick={() => setCancelAsk(false)}>{t("order.cancelNo")}</Button>
+        </div>
+      </div>
+    ) : (
+      <Button
+        variant="ghost"
+        className="mt-1 text-sm text-muted-foreground underline"
+        disabled={cancelMine.isPending}
+        onClick={() => { setPayError(null); setCancelAsk(true); }}
+      >
+        {t("order.cancelOrder")}
+      </Button>
+    );
 
   const items = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, modifierIds: l.modifierIds, portion: l.portion }));
   const orderRequest = { items, payment: payChoice, guestName, guestPhone };
@@ -671,6 +716,8 @@ export default function PublicMenuPage({
           <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden />
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("order.waitingConfirmTitle")}</h1>
           <p className="max-w-sm text-sm text-muted-foreground">{t("order.waitingConfirmDesc", { number: myLiveOrder!.orderNumber ?? "" })}</p>
+          {!myLiveOrder!.paid && cancelBlock(myLiveOrder!.id)}
+          {payError && <p role="alert" className="max-w-sm text-sm text-destructive">{t(payError)}</p>}
         </div>
       </div>
     );
@@ -790,6 +837,26 @@ export default function PublicMenuPage({
           <div className="mt-3 w-full text-left">
             <TimePassCard qrToken={qrToken} />
           </div>
+          {!status?.order?.paid && (!kitchenStage || kitchenStage === "NEW") && (
+            <div className="mt-1 flex flex-col items-center gap-2">
+              {cancelAsk ? (
+                <>
+                  <p className="max-w-sm text-sm font-medium">{t("order.cancelConfirmDesc")}</p>
+                  <div className="flex gap-2">
+                    <Button variant="destructive" className="h-11" disabled={cancelMine.isPending} onClick={() => cancelMine.mutate((status?.order?.id ?? myOrderId)!)}>
+                      {cancelMine.isPending ? t("order.cancelling") : t("order.cancelYes")}
+                    </Button>
+                    <Button variant="outline" className="h-11 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setCancelAsk(false)}>{t("order.cancelNo")}</Button>
+                  </div>
+                </>
+              ) : (
+                <Button variant="ghost" className="text-sm text-white/85 underline hover:bg-white/10 hover:text-white" onClick={() => { setPayError(null); setCancelAsk(true); }}>
+                  {t("order.cancelOrder")}
+                </Button>
+              )}
+              {payError && <p role="alert" className="max-w-sm text-sm font-medium">{t(payError)}</p>}
+            </div>
+          )}
           <Button variant="outline" className="mt-3 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setPlaced(null)}>
             {t("order.orderMore")}
           </Button>

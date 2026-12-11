@@ -90,7 +90,8 @@ function setup(over: Partial<Row> = {}) {
     releaseHeldOrder: jest.fn(async () => false),
     previewBill: jest.fn(async () => ({ balanceDue: 123.45 })),
   };
-  const svc = new GatewayPaymentsService(prisma, gateways, orders);
+  const webPush: any = { sendToRestaurant: jest.fn() };
+  const svc = new GatewayPaymentsService(prisma, gateways, orders, webPush);
   return { svc, pay, orders, prisma, events };
 }
 
