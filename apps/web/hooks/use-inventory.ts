@@ -660,3 +660,53 @@ export function usePriceVariance(branchId: string | null, from: string, to: stri
     retry: false,
   });
 }
+
+export interface StockPurchase {
+  id: string;
+  ingredientId: string | null;
+  itemName: string;
+  quantity: string;
+  unit: string;
+  rate: string;
+  totalAmount: string;
+  spentOn: string;
+  supplier: string | null;
+  createdAt: string;
+}
+
+export interface StockPurchaseList {
+  items: StockPurchase[];
+  totals: { today: string; month: string; all: string };
+}
+
+export const useStockPurchases = (branchId: string | null) =>
+  useQuery({
+    queryKey: ["stock-purchases", branchId],
+    queryFn: () => api.get<StockPurchaseList>(`/inventory/stock-purchases?branchId=${branchId}`),
+    enabled: !!branchId,
+  });
+
+export function useAddStockPurchase(branchId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (dto: { ingredientId: string; quantity: number; rate: number; totalAmount?: number; spentOn?: string; supplier?: string | null }) =>
+      api.post<StockPurchase>(`/inventory/stock-purchases?branchId=${branchId}`, dto),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stock-purchases"] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "ingredients"] });
+      void qc.invalidateQueries({ queryKey: ["places"] });
+    },
+  });
+}
+
+export function useDeleteStockPurchase(branchId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/inventory/stock-purchases/${id}?branchId=${branchId}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stock-purchases"] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "ingredients"] });
+      void qc.invalidateQueries({ queryKey: ["places"] });
+    },
+  });
+}

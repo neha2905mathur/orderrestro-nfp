@@ -2489,6 +2489,27 @@ model PayrollLine {
 // Accounting (Phase 6)
 // ---------------------------------------------------------------------------
 
+/// Money spent on stock: one purchase line, the item it bought and what it cost.
+/// Plain columns (no FK) so a purchase record outlives a renamed or removed item.
+model StockPurchase {
+  id           String   @id @default(cuid())
+  branchId     String
+  ingredientId String?
+  // What the item was called at the time of the purchase.
+  itemName     String
+  quantity     Decimal  @db.Decimal(12, 3)
+  unit         String
+  rate         Decimal  @db.Decimal(12, 2)
+  totalAmount  Decimal  @db.Decimal(12, 2)
+  spentOn      DateTime @db.Date
+  supplier     String?
+  createdById  String?
+  createdAt    DateTime @default(now())
+
+  @@index([branchId, spentOn])
+  @@map("stock_purchases")
+}
+
 model Expense {
   id       String @id @default(cuid())
   branchId String

@@ -26,6 +26,8 @@ import { StockJournalService } from './stock-journal.service';
 import { StockJournalEntriesService } from './stock-journal-entries.service';
 import { WasteEntriesService } from './waste-entries.service';
 import { WasteService } from './waste.service';
+import { StockPurchasesController } from './stock-purchases.controller';
+import { StockPurchasesService } from './stock-purchases.service';
 
 @Module({
   imports: [AuditModule, NotificationsModule],
@@ -34,12 +36,14 @@ import { WasteService } from './waste.service';
     TransfersController,
     StockJournalController,
     ProcurementController,
+    StockPurchasesController,
   ],
   providers: [
     InventoryService,
     PurchaseOrdersService,
     GoodsReceiptsService,
     WasteService,
+    StockPurchasesService,
     ProductionService,
     StockJournalService,
     StockJournalEntriesService,
