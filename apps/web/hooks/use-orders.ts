@@ -359,6 +359,16 @@ export function useCancelOrder(branchId: string | null) {
   });
 }
 
+/** Voids a served order that will never be paid for (owner/administrator only). */
+export function useVoidServedOrder(branchId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
+      api.post<CreatedOrder>(`/orders/${orderId}/void?branchId=${branchId}`, { reason }),
+    onSuccess: () => invalidateBillViews(queryClient, branchId),
+  });
+}
+
 export function useUpdateOrder(branchId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

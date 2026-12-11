@@ -368,6 +368,13 @@ export const cancelOrderSchema = z.object({
 });
 export type CancelOrderDto = z.infer<typeof cancelOrderSchema>;
 
+// Voiding an order that was served but will never be paid for (the guest left,
+// or it was a test). Admin only, reason required, refused once money has landed.
+export const voidServedOrderSchema = z.object({
+  reason: z.string().trim().min(3, "A reason is required").max(200),
+});
+export type VoidServedOrderDto = z.infer<typeof voidServedOrderSchema>;
+
 // Forward moves only. Declining a ticket goes through rejectKotSchema and
 // withdrawing an order through cancelOrderSchema, so neither can be reached by
 // sending an arbitrary status here.

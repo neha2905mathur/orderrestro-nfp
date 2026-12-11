@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
-import { useCancelOrder } from "@/hooks/use-orders";
+import { useCancelOrder, useVoidServedOrder } from "@/hooks/use-orders";
 import { ApiError } from "@/lib/api";
 
 const REASONS = ["Guest left", "Wrong order", "Duplicate order", "Out of stock"];
@@ -42,7 +42,14 @@ export function CancelOrderDialog({
   // Set once the server says cooking has begun; the next press then confirms.
   const [startedWarning, setStartedWarning] = useState<string | null>(null);
   const cancel = useCancelOrder(branchId);
+  const voidOrder = useVoidServedOrder(branchId);
+  const { data: me } = useCurrentUser();
+  const isAdmin = ["OWNER", "ADMINISTRATOR"].includes(me?.user?.roleName ?? "");
   const [error, setError] = useState<string | null>(null);
+  // Set when the server says the food was already served: a normal cancel can
+  // never take a served order back, so an admin is offered the walkout route.
+  const [servedBlocked, setServedBlocked] = useState<string | null>(null);
+  const [walkoutConfirmed, setWalkoutConfirmed] = useState(false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +74,10 @@ export function CancelOrderDialog({
             setStartedWarning(err.message);
             return;
           }
+          if (err instanceof ApiError && err.code === "ORDER_SERVED") {
+            setServedBlocked(err.message);
+            return;
+          }
           setError(err instanceof ApiError ? err.message : t("Could not cancel the order. Try again."));
         },
       },
@@ -80,6 +91,8 @@ export function CancelOrderDialog({
         if (!next) {
           setError(null);
           setStartedWarning(null);
+          setServedBlocked(null);
+          setWalkoutConfirmed(false);
         }
         onOpenChange(next);
       }}
@@ -120,6 +133,61 @@ export function CancelOrderDialog({
             />
             {t("The guest asked to cancel")}
           </label>
+          {servedBlocked && (
+            <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 px-3 py-2">
+              <p className="text-sm font-medium text-foreground">
+                {t("Was the guest served and then left without paying?")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {isAdmin
+                  ? t("An admin can void this order instead: nothing is billed, the table is freed, and History keeps your reason and name.")
+                  : t("Only an owner or administrator can void a served order.")}
+              </p>
+              {isAdmin && (
+                <>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5"
+                      checked={walkoutConfirmed}
+                      onChange={(e) => setWalkoutConfirmed(e.target.checked)}
+                    />
+                    {t("I confirm the guest left without paying")}
+                  </label>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    className="h-10 self-start"
+                    disabled={!walkoutConfirmed || reason.trim().length === 0 || voidOrder.isPending}
+                    onClick={() =>
+                      voidOrder.mutate(
+                        { orderId, reason: reason.trim() },
+                        {
+                          onSuccess: () => {
+                            setReason("");
+                            setByGuest(false);
+                            setStartedWarning(null);
+                            setServedBlocked(null);
+                            setWalkoutConfirmed(false);
+                            onOpenChange(false);
+                            onCancelled?.();
+                          },
+                          onError: (err) =>
+                            setError(
+                              err instanceof ApiError
+                                ? err.message
+                                : t("Could not void the order. Try again."),
+                            ),
+                        },
+                      )
+                    }
+                  >
+                    {voidOrder.isPending ? t("Voiding…") : t("Void served order")}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
           {startedWarning && (
             <p role="alert" className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
               {startedWarning}

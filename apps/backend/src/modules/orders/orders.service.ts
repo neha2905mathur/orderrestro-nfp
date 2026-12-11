@@ -1440,6 +1440,62 @@ export class OrdersService {
     });
   }
 
+  /**
+   * Voids an order that was served but will never be paid for: the guest left
+   * without paying, or the order was a test. Owner/administrator only, with a
+   * reason that lands in the audit trail. Nothing is billed and no zero-value
+   * paid bill is invented - the order is cancelled (source WALKOUT) so the
+   * books stay clean and the table is freed exactly as a normal cancel frees it.
+   * Refused the moment money has landed (refund first) or while the kitchen
+   * still has the food (cancel normally instead).
+   */
+  async voidServedOrder(
+    branchId: string,
+    orderId: string,
+    actor: { id: string; roleName: string },
+    reason?: string,
+  ) {
+    if (!['OWNER', 'ADMINISTRATOR'].includes(actor.roleName))
+      throw new ForbiddenException(
+        'Only an owner or administrator can void a served order',
+      );
+    const cleaned = reason?.trim();
+    if (!cleaned || cleaned.length < 3)
+      throw new BadRequestException(
+        'A reason is required to void a served order',
+      );
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId },
+      include: {
+        kots: { select: { status: true } },
+        payments: { select: { id: true } },
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== 'OPEN')
+      throw new BadRequestException(
+        order.status === 'PAID'
+          ? 'This bill is already paid - refund it instead of voiding it'
+          : 'Only an open order can be voided',
+      );
+    if (order.payments.length > 0)
+      throw new BadRequestException(
+        'This order has a payment against it - refund that payment first',
+      );
+    const stillCooking = order.kots.filter(
+      (k) => !['SERVED', 'CANCELLED', 'REJECTED'].includes(k.status),
+    );
+    if (stillCooking.length > 0)
+      throw new BadRequestException(
+        'Some items are still with the kitchen - cancel the order instead of voiding it',
+      );
+    return this.withdrawOrder(branchId, orderId, actor.id, {
+      reason: cleaned,
+      source: 'WALKOUT',
+      confirmStarted: true,
+    });
+  }
+
   // ----- guest cancel requests ------------------------------------------------
 
   /** Requests a guest sent that still need a yes or a no. */
@@ -1572,7 +1628,12 @@ export class OrdersService {
     userId: string,
     options: {
       reason?: string;
-      source: 'STAFF' | 'CUSTOMER' | 'KITCHEN_REJECTED' | 'ONLINE_DECLINED';
+      source:
+        | 'STAFF'
+        | 'CUSTOMER'
+        | 'KITCHEN_REJECTED'
+        | 'ONLINE_DECLINED'
+        | 'WALKOUT';
       confirmStarted?: boolean;
       declineIncoming?: boolean;
     },
@@ -1602,10 +1663,17 @@ export class OrdersService {
       );
     }
     const statuses = order.kots.map((k) => k.status);
-    if (statuses.includes('SERVED')) {
-      throw new BadRequestException(
-        'Part of this order was already served - remove the items that were not served instead of cancelling it',
-      );
+    // A served order is normally not cancellable: the food was eaten, so the
+    // answer is a bill. The one exception is a walkout, which has its own
+    // admin-only, reasoned route below - it cancels without billing because
+    // nobody is going to pay.
+    if (statuses.includes('SERVED') && options.source !== 'WALKOUT') {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'ORDER_SERVED',
+        message:
+          'Part of this order was already served - remove the items that were not served instead of cancelling it',
+      });
     }
     const alreadyStarted = statuses.some((st) =>
       (KOT_STARTED_STATUSES as readonly string[]).includes(st),
@@ -1667,7 +1735,11 @@ export class OrdersService {
 
     await this.audit.record({
       userId,
-      action: options.declineIncoming ? 'order.declined' : 'order.cancelled',
+      action: options.declineIncoming
+        ? 'order.declined'
+        : options.source === 'WALKOUT'
+          ? 'order.voided'
+          : 'order.cancelled',
       entity: 'Order',
       entityId: orderId,
       metadata: {

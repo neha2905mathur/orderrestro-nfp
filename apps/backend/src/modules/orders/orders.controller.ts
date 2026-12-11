@@ -21,6 +21,7 @@ import {
   checkoutSchema,
   createOrderSchema,
   cancelOrderSchema,
+  voidServedOrderSchema,
   deleteOrdersSchema,
   importOrdersSchema,
   mergeOrdersSchema,
@@ -467,6 +468,23 @@ export class OrdersController {
       confirmStarted,
       source,
     });
+  }
+
+  // A served order that will never be paid for: the guest left without paying,
+  // or the order was a test. Owner/administrator only, reason required, refused
+  // once any money has landed. Nothing is billed; the order is cancelled in
+  // History with the reason and the name, and the table is freed.
+  @Auth('orders.cancel')
+  @Post(':id/void')
+  async voidServed(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body() body?: unknown,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    const { reason } = voidServedOrderSchema.parse(body ?? {});
+    return this.ordersService.voidServedOrder(branchId, id, user, reason);
   }
 
   // --- Bill corrections (open bills only) -----------------------------------

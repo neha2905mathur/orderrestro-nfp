@@ -1754,6 +1754,9 @@ enum CancelSource {
   CUSTOMER
   KITCHEN_REJECTED
   ONLINE_DECLINED
+  // Served, and will never be paid for: the guest left, or it was a test order.
+  // Voided by an owner/administrator with a reason, never billed.
+  WALKOUT
 }
 
 // How the manual discount on a bill was entered.
