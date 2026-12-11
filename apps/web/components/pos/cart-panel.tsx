@@ -105,7 +105,11 @@ export function CartPanel({
   const fmt = useStaffFormat();
   const { t: translate, t } = useI18n();
   const hasPaused = lines.some((line) => pauseLabels.has(line.menuItemId));
-  const subtotal = subtotalOf(lines.map((l) => l.unitPrice * l.quantity));
+  // Item-level discounts are already off the line, so the subtotal the cashier
+  // reads must match what the bill will charge - not the pre-discount sum.
+  const subtotal = subtotalOf(
+    lines.map((l) => l.unitPrice * l.quantity * (1 - (l.discountPercent ?? 0) / 100)),
+  );
   // Pincode is optional: address + phone are enough to send the order;
   // the server only applies zone fees/minimums when a pincode is given.
   const deliveryReady =
