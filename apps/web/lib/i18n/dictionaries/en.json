@@ -483,6 +483,7 @@
   "order.notifyOn": "Notifications are on for this order.",
   "order.notifyFailed": "Could not turn on notifications.",
   "order.receiptLink": "Bill / receipt",
+  "order.cancelledByYou": "You cancelled this order. Nothing was charged.",
   "order.cancelledTitle": "Order cancelled",
   "order.cancelledDesc": "Sorry, the kitchen could not take this order. Please talk to the staff.",
   "order.orderAgain": "Order again",

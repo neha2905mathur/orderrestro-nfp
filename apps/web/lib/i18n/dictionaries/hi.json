@@ -483,6 +483,7 @@
   "order.notifyOn": "इस ऑर्डर के लिए सूचना चालू है।",
   "order.notifyFailed": "सूचना चालू नहीं हो पाई।",
   "order.receiptLink": "बिल / रसीद",
+  "order.cancelledByYou": "आपने यह ऑर्डर रद्द कर दिया। कोई पैसा नहीं लिया गया।",
   "order.cancelledTitle": "ऑर्डर कैंसल हो गया",
   "order.cancelledDesc": "माफ़ कीजिए, किचन यह ऑर्डर नहीं ले सका. कृपया स्टाफ़ से बात करें.",
   "order.orderAgain": "फिर से ऑर्डर करें",

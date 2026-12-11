@@ -747,6 +747,9 @@ export class PublicMenuService {
       id: true,
       orderNumber: true,
       status: true,
+      // Who took the order off the floor (staff, guest, kitchen) so the guest's
+      // cancelled screen can say the right thing instead of blaming the kitchen.
+      cancelSource: true,
       acceptance: true,
       payIntent: true,
       heldForPayment: true,

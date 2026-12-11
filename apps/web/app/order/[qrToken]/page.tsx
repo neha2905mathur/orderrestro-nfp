@@ -70,6 +70,7 @@ interface PublicStatus {
     id: string;
     orderNumber?: string;
     status: string;
+    cancelSource?: "STAFF" | "CUSTOMER" | "KITCHEN_REJECTED" | "ONLINE_DECLINED" | null;
     acceptance?: string;
     paid: boolean;
     payIntent?: "CASH" | "ONLINE" | null;
@@ -697,7 +698,11 @@ export default function PublicMenuPage({
           {cancelledOrder?.orderNumber && (
             <p className="text-sm opacity-90">{t("order.orderNumber", { number: cancelledOrder.orderNumber })}</p>
           )}
-          <p className="max-w-sm text-sm opacity-90">{t("order.cancelledDesc")}</p>
+          <p className="max-w-sm text-sm opacity-90">
+            {cancelledOrder?.cancelSource === "CUSTOMER"
+              ? t("order.cancelledByYou")
+              : t("order.cancelledDesc")}
+          </p>
           <Button
             variant="outline"
             className="mt-2 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white"
