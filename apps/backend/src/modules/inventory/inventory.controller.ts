@@ -627,7 +627,6 @@ export class InventoryController {
   }
 
   @Auth('inventory.manage')
-  @Auth('inventory.manage')
   @Delete('supplier-invoices/:id/payments/:paymentId')
   async deleteSupplierPayment(
     @CurrentUser() user: SessionUser,
@@ -639,6 +638,7 @@ export class InventoryController {
     return this.supplierInvoicesService.deletePayment(branchId, id, paymentId);
   }
 
+  @Auth('inventory.manage')
   @Patch('supplier-invoices/:id/cancel')
   async cancelSupplierInvoice(
     @CurrentUser() user: SessionUser,
