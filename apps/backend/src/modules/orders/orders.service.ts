@@ -1344,16 +1344,28 @@ export class OrdersService {
     const stillOpen = await tx.order.count({
       where: { tableId, status: 'OPEN', id: { not: exceptOrderId } },
     });
-    // A status the staff set by hand wins: paying the last bill must not free
-    // a table they marked occupied, reserved or out of service.
+    // A status the staff set by hand wins for a real plan - Reserved, Cleaning,
+    // Out of service - because paying the last bill must not undo it. A hand-set
+    // "Occupied" is different: once nothing is on the table, leaving it Occupied
+    // blocks the next guest from scanning in at all, and the staff have no bill
+    // left to close. That stale pin is exactly what made a cancelled guest order
+    // leave its table stuck as Occupied forever.
     const current = await tx.table.findUnique({
       where: { id: tableId },
-      select: { statusManual: true },
+      select: { statusManual: true, status: true },
     });
-    if (stillOpen === 0 && !current?.statusManual) {
+    const pinnedForAPlan =
+      !!current?.statusManual &&
+      current.status !== 'AVAILABLE' &&
+      current.status !== 'OCCUPIED';
+    if (stillOpen === 0 && !pinnedForAPlan) {
       await tx.table.update({
         where: { id: tableId },
-        data: { status: 'AVAILABLE', statusSince: new Date() },
+        data: {
+          status: 'AVAILABLE',
+          statusSince: new Date(),
+          statusManual: false,
+        },
       });
       // The next guests at this table need a fresh code: the old code and every phone that held it stop working.
       await tx.tableSession.updateMany({
