@@ -43,6 +43,9 @@ export function AddIngredientDialog({
   const [price, setPrice] = useState("");
   const [opening, setOpening] = useState("");
   const [expiry, setExpiry] = useState("");
+  // Whichever of price / total the person typed last drives the other one.
+  const [totalPrice, setTotalPrice] = useState("");
+  const [lastEdited, setLastEdited] = useState<"price" | "total">("price");
   const [convs, setConvs] = useState<Conv[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
@@ -60,7 +63,30 @@ export function AddIngredientDialog({
   const reset = () => {
     setName(""); setKind("PURCHASED"); setUnit("KG"); setCategory(""); setSku(""); setLocation("");
     setReorderLevel("0"); setApprovalQty(""); setPar(""); setConvs([]); setError(null);
-    setPrice(""); setOpening(""); setExpiry("");
+    setPrice(""); setOpening(""); setExpiry(""); setTotalPrice(""); setLastEdited("price");
+  };
+
+  const round2 = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
+
+  // Rate typed: the total follows. Total typed: the rate follows (2 decimals).
+  const onPrice = (v: string) => {
+    setPrice(v);
+    setLastEdited("price");
+    const q = Number(opening) || 0;
+    if (q > 0 && v.trim() !== "") setTotalPrice(round2((Number(v) || 0) * q));
+  };
+  const onTotal = (v: string) => {
+    setTotalPrice(v);
+    setLastEdited("total");
+    const q = Number(opening) || 0;
+    if (q > 0 && v.trim() !== "") setPrice(round2((Number(v) || 0) / q));
+  };
+  const onQuantity = (v: string) => {
+    setOpening(v);
+    const q = Number(v) || 0;
+    if (q <= 0) return;
+    if (lastEdited === "total" && totalPrice.trim() !== "") setPrice(round2((Number(totalPrice) || 0) / q));
+    else setTotalPrice(round2((Number(price) || 0) * q));
   };
 
   const onSubmit = (e: React.FormEvent) => {
@@ -121,23 +147,21 @@ export function AddIngredientDialog({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-price">{t("Price per unit")}</Label>
-              <Input id="i-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t("rate for 1 {unit}", { unit })} />
+              <Input id="i-price" inputMode="decimal" value={price} onChange={(e) => onPrice(e.target.value)} placeholder={t("rate for 1 {unit}", { unit })} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-opening">{t("Quantity in stock")}</Label>
               <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One less")} onClick={() => setOpening(String(Math.max(0, (Number(opening) || 0) - 1)))}>-</Button>
-                <Input id="i-opening" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder={t("opening count in {unit}", { unit })} />
-                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One more")} onClick={() => setOpening(String((Number(opening) || 0) + 1))}>+</Button>
+                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One less")} onClick={() => onQuantity(String(Math.max(0, (Number(opening) || 0) - 1)))}>-</Button>
+                <Input id="i-opening" inputMode="decimal" value={opening} onChange={(e) => onQuantity(e.target.value)} placeholder={t("opening count in {unit}", { unit })} />
+                <Button type="button" variant="outline" size="icon-sm" aria-label={t("One more")} onClick={() => onQuantity(String((Number(opening) || 0) + 1))}>+</Button>
               </div>
               <p className="text-xs text-muted-foreground">{t("Total quantity")}: {opening || 0} {fmt.unit(unit)}</p>
             </div>
             <div className="col-span-2 flex flex-col gap-1.5">
-              <Label>{t("Total price")}</Label>
-              <div className="flex h-9 items-center rounded-lg border border-border px-3 text-sm tabular-nums text-foreground">
-                {fmt.currency((Number(price) || 0) * (Number(opening) || 0))}
-              </div>
-              <p className="text-xs text-muted-foreground">{t("Price per unit × quantity")}</p>
+              <Label htmlFor="i-total">{t("Total price")}</Label>
+              <Input id="i-total" inputMode="decimal" value={totalPrice} onChange={(e) => onTotal(e.target.value)} placeholder={t("type the total and the rate fills in")} />
+              <p className="text-xs text-muted-foreground">{t("Type the total or the rate — the other one is worked out for you.")}</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-cat">{t("Category")}</Label>
