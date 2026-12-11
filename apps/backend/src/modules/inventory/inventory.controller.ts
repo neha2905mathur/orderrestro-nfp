@@ -627,6 +627,18 @@ export class InventoryController {
   }
 
   @Auth('inventory.manage')
+  @Auth('inventory.manage')
+  @Delete('supplier-invoices/:id/payments/:paymentId')
+  async deleteSupplierPayment(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Param('paymentId') paymentId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.supplierInvoicesService.deletePayment(branchId, id, paymentId);
+  }
+
   @Patch('supplier-invoices/:id/cancel')
   async cancelSupplierInvoice(
     @CurrentUser() user: SessionUser,

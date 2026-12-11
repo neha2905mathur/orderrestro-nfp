@@ -3,13 +3,13 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { useState } from "react";
-import { Wallet } from "lucide-react";
+import { Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { selectClass } from "@/components/inventory/production-entry-dialog";
-import { useRecordSupplierPayment, useSupplierLedger, type Supplier } from "@/hooks/use-inventory";
+import { useDeleteSupplierPayment, useRecordSupplierPayment, useSupplierLedger, type Supplier } from "@/hooks/use-inventory";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
@@ -25,6 +25,7 @@ export function SupplierLedgerDialog({ branchId, supplier }: { branchId: string 
   const [method, setMethod] = useState<string>("CASH");
   const { data, isLoading } = useSupplierLedger(open ? branchId : null, supplier.id);
   const pay = useRecordSupplierPayment(branchId);
+  const removePayment = useDeleteSupplierPayment(branchId);
 
   const submitPayment = (invoiceId: string) => {
     const value = Number(amount);
@@ -137,7 +138,8 @@ export function SupplierLedgerDialog({ branchId, supplier }: { branchId: string 
                     <th className="py-2 pr-2 font-medium">{t("Date")}</th>
                     <th className="py-2 pr-2 font-medium">{t("Bill")}</th>
                     <th className="py-2 pr-2 font-medium">{t("Method")}</th>
-                    <th className="py-2 text-right font-medium">{t("Amount")}</th>
+                    <th className="py-2 pr-2 text-right font-medium">{t("Amount")}</th>
+                    <th className="py-2" />
                   </tr>
                 </thead>
                 <tbody>
@@ -146,7 +148,29 @@ export function SupplierLedgerDialog({ branchId, supplier }: { branchId: string 
                       <td className="py-2 pr-2 tabular-nums text-muted-foreground">{p.paidAt.slice(0, 10)}</td>
                       <td className="py-2 pr-2">{p.invoiceNumber}</td>
                       <td className="py-2 pr-2 text-muted-foreground">{p.paymentMethod.replace("_", " ")}</td>
-                      <td className="py-2 text-right tabular-nums">{fmt.currency(p.amount)}</td>
+                      <td className="py-2 pr-2 text-right tabular-nums">{fmt.currency(p.amount)}</td>
+                      <td className="py-2 text-right">
+                        <button
+                          type="button"
+                          title={t("Delete this payment")}
+                          aria-label={t("Delete this payment")}
+                          onClick={() => {
+                            if (!window.confirm(t("Delete this payment of {amount}?", { amount: fmt.currency(p.amount) }))) return;
+                            const bill = data?.bills.find((b) => b.invoiceNumber === p.invoiceNumber);
+                            if (!bill) return;
+                            removePayment.mutate(
+                              { invoiceId: bill.id, paymentId: p.id },
+                              {
+                                onSuccess: () => toast.success(t("Payment deleted")),
+                                onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Could not delete the payment")),
+                              },
+                            );
+                          }}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

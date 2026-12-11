@@ -623,6 +623,19 @@ export function useSupplierLedger(branchId: string | null, supplierId: string | 
   });
 }
 
+/** Take back a payment entered by mistake; the invoice balance is recomputed. */
+export function useDeleteSupplierPayment(branchId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ invoiceId, paymentId }: { invoiceId: string; paymentId: string }) =>
+      api.delete(`/inventory/supplier-invoices/${invoiceId}/payments/${paymentId}?branchId=${branchId}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-ledger", branchId] });
+    },
+  });
+}
+
 export function useSupplierPerformance(branchId: string | null, supplierId: string | null) {
   return useQuery({
     queryKey: ["inventory", "supplier-performance", branchId, supplierId],

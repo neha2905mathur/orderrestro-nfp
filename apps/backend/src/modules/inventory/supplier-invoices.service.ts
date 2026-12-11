@@ -160,6 +160,48 @@ export class SupplierInvoicesService {
   // [[project_nodedr_restaurant_pos]] / [[project_nodedr_pos]] float-drift
   // lesson), so two concurrent payments against the same invoice can't
   // silently lose one of them.
+  /**
+   * Take back one payment that was entered by mistake. The invoice's paid
+   * amount and status are recomputed from the payments that remain, so the
+   * balance is right the moment this returns.
+   */
+  async deletePayment(
+    branchId: string,
+    invoiceId: string,
+    paymentId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.supplierInvoice.findFirst({
+        where: { id: invoiceId, branchId },
+      });
+      if (!invoice) throw new NotFoundException('Supplier invoice not found');
+      const payment = await tx.supplierPayment.findFirst({
+        where: { id: paymentId, supplierInvoiceId: invoiceId, branchId },
+      });
+      if (!payment) throw new NotFoundException('Payment not found');
+
+      await tx.supplierPayment.delete({ where: { id: payment.id } });
+
+      const remaining = await tx.supplierPayment.findMany({
+        where: { supplierInvoiceId: invoiceId, branchId },
+        select: { amount: true },
+      });
+      const newPaid = round2(
+        remaining.reduce((sum, p) => sum + Number(p.amount), 0),
+      );
+      const total = Number(invoice.totalAmount);
+      const credited = Number(invoice.creditedAmount);
+      const settled = round2(newPaid + credited);
+      const newStatus =
+        settled >= total ? 'PAID' : settled > 0 ? 'PARTIALLY_PAID' : 'UNPAID';
+      await tx.supplierInvoice.update({
+        where: { id: invoiceId },
+        data: { amountPaid: newPaid, status: newStatus },
+      });
+      return { ok: true, amountPaid: newPaid, status: newStatus };
+    });
+  }
+
   async recordPayment(
     branchId: string,
     invoiceId: string,
