@@ -566,7 +566,10 @@ export function useCreateSupplierInvoice(branchId: string | null) {
   return useMutation({
     mutationFn: (dto: SupplierInvoiceDto) =>
       api.post<SupplierInvoice>(`/inventory/supplier-invoices?branchId=${branchId}`, dto),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-ledger", branchId] });
+    },
   });
 }
 
@@ -575,7 +578,11 @@ export function useRecordSupplierPayment(branchId: string | null) {
   return useMutation({
     mutationFn: ({ invoiceId, dto }: { invoiceId: string; dto: SupplierPaymentDto }) =>
       api.post(`/inventory/supplier-invoices/${invoiceId}/payments?branchId=${branchId}`, dto),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] });
+      // The supplier ledger shows the same money, so it has to reload too.
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-ledger", branchId] });
+    },
   });
 }
 
