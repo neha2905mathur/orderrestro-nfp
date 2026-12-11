@@ -7,7 +7,7 @@ import { BranchAccessService } from '../../common/services/branch-access.service
 import { StockPurchasesService, type StockPurchaseInput } from './stock-purchases.service';
 
 @ApiTags('inventory')
-@Controller('inventory/stock-purchases')
+@Controller('v1/inventory/stock-purchases')
 export class StockPurchasesController {
   constructor(
     private readonly purchases: StockPurchasesService,
