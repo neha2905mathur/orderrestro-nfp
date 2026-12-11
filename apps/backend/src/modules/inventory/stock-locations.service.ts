@@ -93,6 +93,8 @@ export class StockLocationsService {
           kind: true,
           category: true,
           currentStock: true,
+          costPerUnit: true,
+          expiryDate: true,
           conversions: true,
         },
       }),
@@ -117,6 +119,10 @@ export class StockLocationsService {
           kind: i.kind,
           category: i.category,
           total: i.currentStock.toString(),
+          costPerUnit: i.costPerUnit.toString(),
+          expiryDate: i.expiryDate
+            ? i.expiryDate.toISOString().slice(0, 10)
+            : null,
           levels: Object.fromEntries(
             locations.map((l) => [l.id, (m.get(l.id) ?? Dec(0)).toString()]),
           ),

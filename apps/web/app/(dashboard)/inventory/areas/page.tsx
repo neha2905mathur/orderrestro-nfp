@@ -79,12 +79,14 @@ export default function AreasPage() {
       ) : data && places.length > 0 ? (
         <Card className="overflow-x-auto p-0">
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="px-3 py-2 font-medium">{translate("Item")}</th><th className="px-3 py-2 text-right font-medium">{translate("Total")}</th>{places.map((p) => (<th key={p.id} className="px-3 py-2 text-right font-medium">{p.name}</th>))}<th className="px-3 py-2 text-right font-medium">{translate("Unassigned")}</th></tr></thead>
+            <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="px-3 py-2 font-medium">{translate("Item")}</th><th className="px-3 py-2 text-right font-medium">{translate("Total")}</th><th className="px-3 py-2 text-right font-medium">{translate("Price")}</th><th className="px-3 py-2 text-right font-medium">{translate("Expires")}</th>{places.map((p) => (<th key={p.id} className="px-3 py-2 text-right font-medium">{p.name}</th>))}<th className="px-3 py-2 text-right font-medium">{translate("Unassigned")}</th></tr></thead>
             <tbody>
               {data.items.map((i) => (
                 <tr key={i.id} className="border-b border-border last:border-0">
                   <td className="px-3 py-2 font-medium">{i.name}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{fmt.quantity(i.total)} <span className="text-muted-foreground">{fmt.unit(i.unit)}</span></td>
+                  <td className="px-3 py-2 text-right tabular-nums">{fmt.currency(i.costPerUnit)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{i.expiryDate ?? "—"}</td>
                   {places.map((p) => (<td key={p.id} className="px-3 py-2 text-right tabular-nums">{Number(i.levels[p.id]) ? i.levels[p.id] : <span className="text-muted-foreground">–</span>}</td>))}
                   <td className={`px-3 py-2 text-right tabular-nums ${i.needsRecount ? "font-semibold text-destructive" : ""}`}>{i.needsRecount ? translate("Recount") : Number(i.unassigned) ? i.unassigned : <span className="text-muted-foreground">–</span>}</td>
                 </tr>

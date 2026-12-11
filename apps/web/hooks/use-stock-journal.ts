@@ -303,7 +303,7 @@ export function useStockTake(branchId: string | null) {
 export interface StockPlace { id: string; name: string; isActive: boolean }
 export interface PlaceMatrix {
   locations: StockPlace[];
-  items: { id: string; name: string; unit: IngredientUnit; kind: string; category: string | null; total: string; levels: Record<string, string>; unassigned: string; needsRecount: boolean }[];
+  items: { id: string; name: string; unit: IngredientUnit; kind: string; category: string | null; total: string; costPerUnit: string; expiryDate: string | null; levels: Record<string, string>; unassigned: string; needsRecount: boolean }[];
 }
 export const usePlaceMatrix = (branchId: string | null) =>
   useQuery({ queryKey: ["places", branchId], queryFn: () => api.get<PlaceMatrix>(`/inventory/locations/matrix?${qs(branchId)}`), enabled: !!branchId });

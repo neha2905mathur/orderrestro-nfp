@@ -108,6 +108,7 @@ export default function StockTakePage() {
                   <div className="col-span-3 sm:col-span-1">
                     <p className="font-medium">{i.name}</p>
                     <p className="text-xs text-muted-foreground">{i.storageLocation ?? t("No storage area")}{blind ? "" : ` · ${place ? `recorded here: ${placeLevel(i.id) ?? 0}` : `system: ${fmt.quantity(i.currentStock)}`} ${fmt.unit(i.unit)}`}</p>
+                    <p className="text-xs text-muted-foreground">{fmt.currency(i.costPerUnit)} {t("per {unit}", { unit: fmt.unit(i.unit) })}{i.expiryDate ? ` · ${t("expires")} ${String(i.expiryDate).slice(0, 10)}` : ""}</p>
                   </div>
                   <Input aria-label={t("Counted {name}", { name: i.name })} inputMode="decimal" placeholder={t("Counted")} value={c.v} onChange={(e) => setCounts({ ...counts, [i.id]: { ...c, v: e.target.value } })} />
                   <select aria-label={t("Unit for {name}", { name: i.name })} className={selectClass} value={c.u || i.unit} onChange={(e) => setCounts({ ...counts, [i.id]: { ...c, u: e.target.value === i.unit ? "" : (e.target.value as IngredientUnit) } })}>
