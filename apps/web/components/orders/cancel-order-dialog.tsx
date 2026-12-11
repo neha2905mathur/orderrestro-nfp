@@ -18,6 +18,9 @@ import { useCancelOrder, useVoidServedOrder } from "@/hooks/use-orders";
 import { ApiError } from "@/lib/api";
 
 const REASONS = ["Guest left", "Wrong order", "Duplicate order", "Out of stock"];
+// Why a served order is being voided. These are shortcuts into the same free
+// text field: whatever is typed is what History and the audit trail keep.
+const VOID_REASONS = ["Guest left without paying", "Test order - cleanup", "Staff mistake"];
 
 // Replaces the browser confirm(): that dialog is silently suppressed on
 // kiosk/PWA tablets, which made "Cancel order" look like it did nothing.
@@ -49,7 +52,6 @@ export function CancelOrderDialog({
   // Set when the server says the food was already served: a normal cancel can
   // never take a served order back, so an admin is offered the walkout route.
   const [servedBlocked, setServedBlocked] = useState<string | null>(null);
-  const [walkoutConfirmed, setWalkoutConfirmed] = useState(false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,7 +94,6 @@ export function CancelOrderDialog({
           setError(null);
           setStartedWarning(null);
           setServedBlocked(null);
-          setWalkoutConfirmed(false);
         }
         onOpenChange(next);
       }}
@@ -136,29 +137,27 @@ export function CancelOrderDialog({
           {servedBlocked && (
             <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 px-3 py-2">
               <p className="text-sm font-medium text-foreground">
-                {t("Was the guest served and then left without paying?")}
+                {t("Void this served order?")}
               </p>
               <p className="text-xs text-muted-foreground">
                 {isAdmin
-                  ? t("An admin can void this order instead: nothing is billed, the table is freed, and History keeps your reason and name.")
+                  ? t("A void cancels the order without a bill: nothing is charged, the table is freed, and History keeps your reason and name. Use it for a guest who left without paying, a test order, or a staff mistake.")
                   : t("Only an owner or administrator can void a served order.")}
               </p>
               {isAdmin && (
                 <>
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5"
-                      checked={walkoutConfirmed}
-                      onChange={(e) => setWalkoutConfirmed(e.target.checked)}
-                    />
-                    {t("I confirm the guest left without paying")}
-                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {VOID_REASONS.map((r) => (
+                      <Button key={r} type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setReason(r)}>
+                        {t(r)}
+                      </Button>
+                    ))}
+                  </div>
                   <Button
                     type="button"
                     variant="destructive"
                     className="h-10 self-start"
-                    disabled={!walkoutConfirmed || reason.trim().length === 0 || voidOrder.isPending}
+                    disabled={reason.trim().length === 0 || voidOrder.isPending}
                     onClick={() =>
                       voidOrder.mutate(
                         { orderId, reason: reason.trim() },
@@ -168,7 +167,6 @@ export function CancelOrderDialog({
                             setByGuest(false);
                             setStartedWarning(null);
                             setServedBlocked(null);
-                            setWalkoutConfirmed(false);
                             onOpenChange(false);
                             onCancelled?.();
                           },

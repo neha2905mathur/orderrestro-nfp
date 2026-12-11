@@ -1442,10 +1442,11 @@ export class OrdersService {
 
   /**
    * Voids an order that was served but will never be paid for: the guest left
-   * without paying, or the order was a test. Owner/administrator only, with a
-   * reason that lands in the audit trail. Nothing is billed and no zero-value
-   * paid bill is invented - the order is cancelled (source WALKOUT) so the
-   * books stay clean and the table is freed exactly as a normal cancel frees it.
+   * without paying, the order was a test, or the staff raised it by mistake.
+   * Owner/administrator only, with a reason that lands in the audit trail.
+   * Nothing is billed and no zero-value paid bill is invented - the order is
+   * cancelled (source VOID) so the books stay clean and the table is freed
+   * exactly as a normal cancel frees it.
    * Refused the moment money has landed (refund first) or while the kitchen
    * still has the food (cancel normally instead).
    */
@@ -1491,7 +1492,7 @@ export class OrdersService {
       );
     return this.withdrawOrder(branchId, orderId, actor.id, {
       reason: cleaned,
-      source: 'WALKOUT',
+      source: 'VOID',
       confirmStarted: true,
     });
   }
@@ -1633,7 +1634,7 @@ export class OrdersService {
         | 'CUSTOMER'
         | 'KITCHEN_REJECTED'
         | 'ONLINE_DECLINED'
-        | 'WALKOUT';
+        | 'VOID';
       confirmStarted?: boolean;
       declineIncoming?: boolean;
     },
@@ -1664,10 +1665,10 @@ export class OrdersService {
     }
     const statuses = order.kots.map((k) => k.status);
     // A served order is normally not cancellable: the food was eaten, so the
-    // answer is a bill. The one exception is a walkout, which has its own
+    // answer is a bill. The one exception is a void, which has its own
     // admin-only, reasoned route below - it cancels without billing because
     // nobody is going to pay.
-    if (statuses.includes('SERVED') && options.source !== 'WALKOUT') {
+    if (statuses.includes('SERVED') && options.source !== 'VOID') {
       throw new ConflictException({
         statusCode: 409,
         code: 'ORDER_SERVED',
@@ -1737,7 +1738,7 @@ export class OrdersService {
       userId,
       action: options.declineIncoming
         ? 'order.declined'
-        : options.source === 'WALKOUT'
+        : options.source === 'VOID'
           ? 'order.voided'
           : 'order.cancelled',
       entity: 'Order',
