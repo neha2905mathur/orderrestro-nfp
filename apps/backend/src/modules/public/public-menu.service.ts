@@ -47,6 +47,28 @@ export class PublicMenuService {
       },
     });
     if (!table) throw new NotFoundException('This QR code is not recognized');
+    // Self-heal a stale occupancy: a table shown as Occupied with no order and
+    // no live session on it blocks every guest who scans the QR, and nothing
+    // else will ever clear it (the staff have no bill to close). Only the
+    // nothing-on-it case is touched; Reserved / Cleaning / Out of service are
+    // left exactly as the staff set them.
+    if (table.status === 'OCCUPIED') {
+      const [openOrders, liveSessions] = await Promise.all([
+        this.prisma.order.count({
+          where: { tableId: table.id, status: { in: ['OPEN', 'BILLED'] } },
+        }),
+        this.prisma.tableSession.count({
+          where: { tableId: table.id, status: 'ACTIVE' },
+        }),
+      ]);
+      if (openOrders === 0 && liveSessions === 0) {
+        const freed = await this.prisma.table.update({
+          where: { id: table.id },
+          data: { status: 'AVAILABLE', statusSince: new Date(), statusManual: false },
+        });
+        return { ...table, ...freed, floor: table.floor };
+      }
+    }
     return table;
   }
 
