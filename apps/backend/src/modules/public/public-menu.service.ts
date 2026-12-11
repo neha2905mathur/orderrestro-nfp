@@ -892,12 +892,22 @@ export class PublicMenuService {
     orderToken?: string,
     reason?: string,
   ) {
-    const { table, order } = await this.tableOrder(
-      qrToken,
-      orderId,
-      sessionToken,
-      orderToken,
-    );
+    // A PAID order is not "open", so this cannot use tableOrder: the guest
+    // who already paid is exactly who needs to ask. Same ownership proof as
+    // the receipt - the visit grant or the token from placing the order.
+    const table = await this.resolveTable(qrToken);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, tableId: table.id },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    const ownsOrder =
+      (!table.floor.branch.restaurant.requireTableSession &&
+        this.ratings.ownsOrder(orderToken, order.id)) ||
+      (await this.hasVisitProof(table.id, sessionToken, orderToken));
+    if (!ownsOrder)
+      throw new ForbiddenException('This order is not on this device');
+    if (order.status === 'CANCELLED')
+      throw new ConflictException('This order is already cancelled');
     const existing = await this.prisma.orderCancelRequest.findFirst({
       where: { orderId, status: 'PENDING' },
       select: { id: true, requestedAt: true },
