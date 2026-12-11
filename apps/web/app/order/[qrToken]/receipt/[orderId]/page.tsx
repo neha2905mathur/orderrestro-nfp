@@ -11,6 +11,7 @@ import { formatCurrency } from "@/lib/format";
 
 interface Receipt {
   orderNumber: string;
+  currency: string;
   status: string;
   placedAt: string;
   tableNumber: string;
@@ -92,7 +93,8 @@ export default function GuestReceiptPage({
     );
   }
 
-  const money = (v: number) => formatCurrency(v, undefined, LOCALE_TAGS[locale]);
+  const money = (v: number) =>
+    formatCurrency(v, data.currency || "INR", LOCALE_TAGS[locale]);
   const placed = new Date(data.placedAt).toLocaleString(LOCALE_TAGS[locale], {
     dateStyle: "medium",
     timeStyle: "short",

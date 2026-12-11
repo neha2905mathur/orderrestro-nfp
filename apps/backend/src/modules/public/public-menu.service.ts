@@ -1009,7 +1009,13 @@ export class PublicMenuService {
       throw new ForbiddenException('This order is not on this device');
     const restaurant = await this.prisma.branch.findUnique({
       where: { id: table.floor.branchId },
-      select: { name: true, address: true, gstNumber: true, phone: true },
+      select: {
+        name: true,
+        address: true,
+        gstNumber: true,
+        phone: true,
+        restaurant: { select: { currency: true } },
+      },
     });
     const items = order.items.map((i) => ({
       name: i.nameSnapshot,
@@ -1033,7 +1039,17 @@ export class PublicMenuService {
       placedAt: order.createdAt.toISOString(),
       tableNumber: table.number,
       guestName: order.guestName,
-      restaurant,
+      // The receipt prints money, so it carries the currency: without it the
+      // guest page had nothing to format with and showed a dash for every amount.
+      currency: restaurant?.restaurant.currency ?? 'INR',
+      restaurant: restaurant
+        ? {
+            name: restaurant.name,
+            address: restaurant.address,
+            gstNumber: restaurant.gstNumber,
+            phone: restaurant.phone,
+          }
+        : null,
       items,
       subtotal: Number(order.subtotal),
       discountAmount: Number(order.discountAmount),
