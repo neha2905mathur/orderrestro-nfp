@@ -36,6 +36,8 @@ export interface Ingredient {
   reorderLevel: string;
   currentStock: string;
   costPerUnit: string;
+  /** Shelf life as YYYY-MM-DD; null when the item does not track one. */
+  expiryDate?: string | null;
   isActive: boolean;
 }
 

@@ -36,8 +36,21 @@ export const ingredientSchema = z
     wasteApprovalQty: z.coerce.number().positive().nullable().optional(),
     // Stock to order back up to; blank = twice the minimum.
     parLevel: z.coerce.number().positive().nullable().optional(),
+    // Opening quantity in the stock unit. On create it becomes the item's current stock.
+    openingStock: z.coerce.number().nonnegative().max(1e9).optional(),
+    // Price of one stock unit (in the branch currency). Blank leaves the cost untouched.
+    costPerUnit: z.coerce.number().nonnegative().max(1e9).optional(),
+    // Shelf life as YYYY-MM-DD; blank = this item does not track one.
+    expiryDate: z
+      .union([z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()])
+      .optional()
+      .transform((v) => (v ? v : null)),
   })
   .superRefine((v, ctx) => {
+    // A shelf life is a day that has not passed yet; blank stays allowed.
+    if (v.expiryDate && v.expiryDate < new Date().toISOString().slice(0, 10)) {
+      ctx.addIssue({ code: "custom", path: ["expiryDate"], message: "Expiry date cannot be in the past" });
+    }
     const seen = new Set<string>();
     for (const [i, c] of v.conversions.entries()) {
       if (c.unit === v.unit) {

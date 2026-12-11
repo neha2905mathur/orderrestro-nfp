@@ -17,6 +17,12 @@ import { planStockUsage, type PlanItem, type StockPlan } from './stock-plan';
 
 type Tx = Prisma.TransactionClient;
 
+/** A YYYY-MM-DD shelf life, or blank, as the plain day the database stores. */
+function asDay(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  return new Date(`${value}T00:00:00.000Z`);
+}
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -42,7 +48,16 @@ export class InventoryService {
   }
 
   createIngredient(branchId: string, dto: IngredientDto) {
-    return this.prisma.ingredient.create({ data: { ...dto, branchId } });
+    const { openingStock, expiryDate, ...rest } = dto;
+    return this.prisma.ingredient.create({
+      data: {
+        ...(rest as unknown as Prisma.IngredientUncheckedCreateInput),
+        branchId,
+        ...(expiryDate !== undefined ? { expiryDate: asDay(expiryDate) } : {}),
+        // The opening count is the item's first stock level; the ledger starts from it.
+        ...(openingStock != null ? { currentStock: openingStock } : {}),
+      },
+    });
   }
 
   async updateIngredient(
@@ -51,7 +66,15 @@ export class InventoryService {
     dto: Partial<IngredientDto>,
   ) {
     await this.getIngredient(branchId, id);
-    return this.prisma.ingredient.update({ where: { id }, data: dto });
+    const { openingStock, expiryDate, ...rest } = dto;
+    return this.prisma.ingredient.update({
+      where: { id },
+      data: {
+        ...(rest as Prisma.IngredientUpdateInput),
+        ...(expiryDate !== undefined ? { expiryDate: asDay(expiryDate) } : {}),
+        ...(openingStock != null ? { currentStock: openingStock } : {}),
+      },
+    });
   }
 
   async deleteIngredient(branchId: string, id: string) {

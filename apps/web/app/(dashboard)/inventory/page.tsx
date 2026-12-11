@@ -10,6 +10,7 @@ import { CameraScanDialog } from "@/components/inventory/camera-scan-dialog";
 import { toast } from "@/lib/toast";
 import { AddIngredientDialog } from "@/components/inventory/add-ingredient-dialog";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
+import { EditItemDialog } from "@/components/inventory/edit-item-dialog";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -197,6 +198,8 @@ function InventoryView() {
                     <TableHead>{translate("Item")}</TableHead>
                     <TableHead className="text-right">{translate("In stock")}</TableHead>
                     <TableHead className="text-right">{translate("Minimum")}</TableHead>
+                    <TableHead className="text-right">{translate("Price")}</TableHead>
+                    <TableHead>{translate("Expires")}</TableHead>
                     {showValue && <TableHead className="text-right">{translate("Avg. cost / unit")}</TableHead>}
                     {showValue && <TableHead className="text-right">{translate("Stock value")}</TableHead>}
                     <TableHead />
@@ -220,11 +223,14 @@ function InventoryView() {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{fmt.quantity(i.currentStock)} <span className="text-muted-foreground">{fmt.unit(i.unit)}</span></TableCell>
                         <TableCell className="text-right tabular-nums text-muted-foreground">{i.reorderLevel}</TableCell>
+                        <TableCell className="text-right tabular-nums">{fmt.currency(i.costPerUnit)}</TableCell>
+                        <TableCell className="tabular-nums text-muted-foreground">{i.expiryDate ? String(i.expiryDate).slice(0, 10) : "—"}</TableCell>
                         {showValue && <TableCell className="text-right tabular-nums">{fmt.currency(i.costPerUnit)}</TableCell>}
                         {showValue && <TableCell className="text-right tabular-nums">{fmt.currency(Number(i.currentStock) * Number(i.costPerUnit))}</TableCell>}
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">
                             <AdjustStockDialog branchId={branchId} ingredient={i} />
+                            <EditItemDialog branchId={branchId} item={i} />
                             {i.isActive === false ? (
                               <button
                                 type="button"

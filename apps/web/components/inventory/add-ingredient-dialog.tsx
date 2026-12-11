@@ -40,6 +40,9 @@ export function AddIngredientDialog({
   const [reorderLevel, setReorderLevel] = useState("0");
   const [approvalQty, setApprovalQty] = useState("");
   const [par, setPar] = useState("");
+  const [price, setPrice] = useState("");
+  const [opening, setOpening] = useState("");
+  const [expiry, setExpiry] = useState("");
   const [convs, setConvs] = useState<Conv[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
@@ -57,6 +60,7 @@ export function AddIngredientDialog({
   const reset = () => {
     setName(""); setKind("PURCHASED"); setUnit("KG"); setCategory(""); setSku(""); setLocation("");
     setReorderLevel("0"); setApprovalQty(""); setPar(""); setConvs([]); setError(null);
+    setPrice(""); setOpening(""); setExpiry("");
   };
 
   const onSubmit = (e: React.FormEvent) => {
@@ -74,6 +78,9 @@ export function AddIngredientDialog({
         reorderLevel: Number(reorderLevel) || 0,
         wasteApprovalQty: approvalQty ? Number(approvalQty) : null,
         parLevel: par ? Number(par) : null,
+        costPerUnit: price ? Number(price) : undefined,
+        openingStock: opening ? Number(opening) : undefined,
+        expiryDate: expiry || null,
         conversions: convs.map((c) => ({ unit: c.unit, per: Number(c.per) })),
         isActive: true,
       },
@@ -113,6 +120,14 @@ export function AddIngredientDialog({
               <Input id="i-reorder" inputMode="decimal" value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="i-price">{t("Price per unit")}</Label>
+              <Input id="i-price" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={t("rate for 1 {unit}", { unit })} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="i-opening">{t("Quantity in stock")}</Label>
+              <Input id="i-opening" inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder={t("opening count in {unit}", { unit })} />
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-cat">{t("Category")}</Label>
               <Input id="i-cat" list="i-cat-list" value={category} onChange={(e) => setCategory(e.target.value)} placeholder={t("Vegetables")} />
               <datalist id="i-cat-list">{STOCK_CATEGORIES.map((c) => (<option key={c} value={c} />))}</datalist>
@@ -134,6 +149,10 @@ export function AddIngredientDialog({
               <Label htmlFor="i-loc">{t("Storage location")}</Label>
               <Input id="i-loc" list="i-loc-list" value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t("Dry store")} />
               <datalist id="i-loc-list">{STORAGE_AREAS.map((c) => (<option key={c} value={c} />))}</datalist>
+            </div>
+            <div className="col-span-2 flex flex-col gap-1.5">
+              <Label htmlFor="i-expiry">{t("Expiry date")}</Label>
+              <Input id="i-expiry" type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="i-appr">{t("Waste needs approval above")}</Label>
