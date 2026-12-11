@@ -5,6 +5,7 @@ import { Mail, Phone } from "lucide-react";
 import { useState } from "react";
 import { AddSupplierDialog } from "@/components/inventory/add-supplier-dialog";
 import { SupplierLedgerDialog } from "@/components/inventory/supplier-ledger-dialog";
+import { DeleteSupplierButton } from "@/components/inventory/delete-supplier-button";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -71,6 +72,7 @@ export default function SuppliersPage() {
                   </span>
                 )}
                 <SupplierLedgerDialog branchId={branchId} supplier={s} />
+                <DeleteSupplierButton branchId={branchId} supplier={s} />
               </div>
             </div>
           ))

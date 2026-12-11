@@ -206,6 +206,19 @@ export class InventoryService {
         'Supplier has purchase orders on record — deactivate instead of deleting',
       );
     }
+    // Invoices, returns and receipts point at the supplier with a Restrict
+    // foreign key: deleting would surface a raw database error instead of an
+    // answer a person can act on.
+    const [invoices, returns, receipts] = await Promise.all([
+      this.prisma.supplierInvoice.count({ where: { supplierId: id } }),
+      this.prisma.purchaseReturn.count({ where: { supplierId: id } }),
+      this.prisma.goodsReceipt.count({ where: { supplierId: id } }),
+    ]);
+    if (invoices + returns + receipts > 0) {
+      throw new BadRequestException(
+        `This supplier has ${invoices} bill(s), ${returns} return(s) and ${receipts} goods receipt(s) on record - deactivate it instead of deleting it`,
+      );
+    }
     await this.prisma.supplier.delete({ where: { id } });
     return { ok: true };
   }

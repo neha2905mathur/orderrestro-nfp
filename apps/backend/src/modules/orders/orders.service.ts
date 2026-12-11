@@ -1358,6 +1358,11 @@ export class OrdersService {
       !!current?.statusManual &&
       current.status !== 'AVAILABLE' &&
       current.status !== 'OCCUPIED';
+    // TEMP DEBUG (table-free investigation): tells us, from the live logs, why
+    // a cancelled order's table was or was not released. Remove once fixed.
+    this.logger.log(
+      `table-release table=${tableId} order=${exceptOrderId} stillOpen=${stillOpen} manual=${current?.statusManual} status=${current?.status} pinned=${pinnedForAPlan}`,
+    );
     if (stillOpen === 0 && !pinnedForAPlan) {
       await tx.table.update({
         where: { id: tableId },

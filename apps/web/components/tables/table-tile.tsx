@@ -3,7 +3,7 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { TableStatusDto } from "@nodedr-restaurant/types";
-import { ClipboardList, Merge, Plus, QrCode, Users } from "lucide-react";
+import { ClipboardList, Merge, Plus, QrCode, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
@@ -13,7 +13,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useUpdateTableStatus, type RestaurantTable } from "@/hooks/use-tables";
+import { useDeleteTable, useUpdateTableStatus, type RestaurantTable } from "@/hooks/use-tables";
+import { ApiError } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { BillTableDialog } from "./bill-table-dialog";
 import { ElapsedTimer } from "./elapsed-timer";
@@ -52,6 +54,7 @@ export function TableTile({
   const { t } = useI18n();
   const router = useRouter();
   const updateStatus = useUpdateTableStatus(branchId);
+  const deleteTable = useDeleteTable(branchId);
   const [qrOpen, setQrOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
@@ -114,6 +117,23 @@ export function TableTile({
               </DropdownMenuItem>
             </>
           )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            className="text-destructive"
+            onClick={() => {
+              // The server refuses while the table has an open order or an
+              // upcoming booking, and says what to do about it.
+              if (!window.confirm(t("Delete this table? This cannot be undone."))) return;
+              deleteTable.mutate(table.id, {
+                onSuccess: () => toast.success(t("Table {number} deleted", { number: table.number })),
+                onError: (e) =>
+                  toast.error(e instanceof ApiError ? e.message : t("Could not delete this table")),
+              });
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            {t("Delete table")}
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
