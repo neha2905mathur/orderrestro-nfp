@@ -32,11 +32,44 @@ export class InventoryService {
 
   // --- Ingredients ----------------------------------------------------------
 
-  listIngredients(branchId: string) {
-    return this.prisma.ingredient.findMany({
-      where: { branchId },
-      orderBy: { name: 'asc' },
-      include: { supplier: { select: { id: true, name: true } } },
+  async listIngredients(branchId: string) {
+    const [items, lots] = await Promise.all([
+      this.prisma.ingredient.findMany({
+        where: { branchId },
+        orderBy: { name: 'asc' },
+        include: { supplier: { select: { id: true, name: true } } },
+      }),
+      // The soonest date any batch still in stock goes off, per item.
+      this.prisma.stockBatch.groupBy({
+        by: ['ingredientId'],
+        where: { branchId, quantityRemaining: { gt: 0 }, expiryDate: { not: null } },
+        _min: { expiryDate: true },
+        _count: { _all: true },
+      }),
+    ]);
+    const next = new Map(
+      lots.map((l) => [l.ingredientId as string, { nextExpiry: l._min.expiryDate, lotCount: l._count._all }]),
+    );
+    return items.map((i) => ({
+      ...i,
+      nextExpiry: next.get(i.id)?.nextExpiry ?? null,
+      lotCount: next.get(i.id)?.lotCount ?? 0,
+    }));
+  }
+
+  /** Every delivery (batch) of one item, soonest expiry first. */
+  listLots(branchId: string, ingredientId: string) {
+    return this.prisma.stockBatch.findMany({
+      where: { branchId, ingredientId },
+      orderBy: [{ expiryDate: 'asc' }, { receivedAt: 'asc' }],
+      select: {
+        id: true,
+        batchNumber: true,
+        quantityReceived: true,
+        quantityRemaining: true,
+        expiryDate: true,
+        receivedAt: true,
+      },
     });
   }
 

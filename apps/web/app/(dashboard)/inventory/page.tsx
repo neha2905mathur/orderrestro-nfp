@@ -11,6 +11,7 @@ import { toast } from "@/lib/toast";
 import { AddIngredientDialog } from "@/components/inventory/add-ingredient-dialog";
 import { AdjustStockDialog } from "@/components/inventory/adjust-stock-dialog";
 import { EditItemDialog } from "@/components/inventory/edit-item-dialog";
+import { ItemLotsDialog } from "@/components/inventory/item-lots-dialog";
 import { StockStepper } from "@/components/inventory/stock-stepper";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
 import { Badge } from "@/components/ui/badge";
@@ -223,6 +224,7 @@ function InventoryView() {
                           <div className="flex flex-wrap items-center gap-x-2 text-xs font-normal text-muted-foreground">
                             {i.storageLocation && <span>{i.storageLocation}</span>}
                             {i.supplier?.name && <span>{translate("Supplier")}: {i.supplier.name}</span>}
+                            {i.lotCount ? <span>{translate("Lots")}: {i.lotCount}{i.nextExpiry ? ` · ${translate("next")} ${String(i.nextExpiry).slice(0, 10)}` : ""}</span> : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{fmt.quantity(i.currentStock)} <span className="text-muted-foreground">{fmt.unit(i.unit)}</span></TableCell>
@@ -236,6 +238,7 @@ function InventoryView() {
                             <StockStepper branchId={branchId} id={i.id} name={i.name} unit={i.unit} />
                             <AdjustStockDialog branchId={branchId} ingredient={i} />
                             <EditItemDialog branchId={branchId} item={i} />
+                            <ItemLotsDialog branchId={branchId} item={i} />
                             {i.isActive === false ? (
                               <button
                                 type="button"

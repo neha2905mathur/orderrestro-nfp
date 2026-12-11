@@ -14,6 +14,10 @@ export interface StockPurchaseInput {
   gstRate?: number;
   /** The bill photo as a data URI, from the upload endpoint. */
   billUrl?: string | null;
+  /** Lot / batch printed on the packet, for lot-wise expiry. */
+  lotNumber?: string | null;
+  /** When this lot goes off, YYYY-MM-DD. Left out = the item's own expiry date. */
+  lotExpiry?: string | null;
 }
 
 /**
@@ -109,6 +113,22 @@ export class StockPurchasesService {
       });
       // The purchase is what puts the stock on the shelf.
       await tx.ingredient.update({ where: { id: item.id }, data: { currentStock: { increment: quantity } } });
+      // ...and it is also one delivery, so it becomes a stock batch with its own
+      // expiry date. The batch key makes a retried save impossible to double-count.
+      const lotExpiry = dto.lotExpiry ? new Date(`${dto.lotExpiry}T00:00:00.000Z`) : null;
+      await tx.stockBatch.create({
+        data: {
+          branchId,
+          ingredientId: item.id,
+          batchNumber: dto.lotNumber?.trim() || `PUR-${row.id.slice(-6).toUpperCase()}`,
+          idempotencyKey: `purchase:${row.id}`,
+          quantityReceived: quantity,
+          quantityRemaining: quantity,
+          unitCost: rate,
+          expiryDate: lotExpiry && !Number.isNaN(lotExpiry.getTime()) ? lotExpiry : null,
+          receivedAt: spentOn,
+        },
+      });
       return row;
     });
   }
@@ -134,6 +154,7 @@ export class StockPurchasesService {
           await tx.ingredient.update({ where: { id: item.id }, data: { currentStock: { decrement: row.quantity } } });
         }
       }
+      await tx.stockBatch.deleteMany({ where: { idempotencyKey: `purchase:${row.id}` } });
       await tx.stockPurchase.delete({ where: { id: row.id } });
       return { ok: true };
     });

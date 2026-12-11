@@ -86,6 +86,17 @@ export class InventoryController {
   }
 
   @Auth('inventory.manage')
+  @Get('ingredients/:id/lots')
+  async listLots(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.inventoryService.listLots(branchId, id);
+  }
+
+  @Auth('inventory.manage')
   @Get('ingredients/:id')
   async getIngredient(
     @CurrentUser() user: SessionUser,

@@ -2521,6 +2521,7 @@ model StockPurchase {
   @@map("stock_purchases")
 }
 
+
 model Expense {
   id       String @id @default(cuid())
   branchId String

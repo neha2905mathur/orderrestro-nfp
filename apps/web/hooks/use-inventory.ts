@@ -42,6 +42,9 @@ export interface Ingredient {
   /** Default supplier for this item, if one is picked. */
   supplierId?: string | null;
   supplier?: { id: string; name: string } | null;
+  /** Soonest expiry among the delivered lots still in stock, if any. */
+  nextExpiry?: string | null;
+  lotCount?: number;
   isActive: boolean;
 }
 
@@ -698,13 +701,30 @@ export const useStockPurchases = (branchId: string | null) =>
 export function useAddStockPurchase(branchId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (dto: { ingredientId: string; quantity: number; rate: number; totalAmount?: number; spentOn?: string; supplier?: string | null; gstRate?: number; billUrl?: string | null }) =>
+    mutationFn: (dto: { ingredientId: string; quantity: number; rate: number; totalAmount?: number; spentOn?: string; supplier?: string | null; gstRate?: number; billUrl?: string | null; lotNumber?: string | null; lotExpiry?: string | null }) =>
       api.post<StockPurchase>(`/inventory/stock-purchases?branchId=${branchId}`, dto),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["stock-purchases"] });
       void qc.invalidateQueries({ queryKey: ["inventory", "ingredients"] });
       void qc.invalidateQueries({ queryKey: ["places"] });
     },
+  });
+}
+
+export interface StockLot {
+  id: string;
+  batchNumber: string;
+  quantityReceived: string;
+  quantityRemaining: string;
+  expiryDate: string | null;
+  receivedAt: string;
+}
+
+export function useStockLots(branchId: string | null, ingredientId: string | null) {
+  return useQuery({
+    queryKey: ["stock-lots", ingredientId, branchId],
+    queryFn: () => api.get<StockLot[]>(`/inventory/ingredients/${ingredientId}/lots?branchId=${branchId}`),
+    enabled: !!branchId && !!ingredientId,
   });
 }
 

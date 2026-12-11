@@ -43,6 +43,8 @@ export default function ExpensesPage() {
   const [supplier, setSupplier] = useState("");
   const [gstRate, setGstRate] = useState("");
   const [billUrl, setBillUrl] = useState<string | null>(null);
+  const [lotNumber, setLotNumber] = useState("");
+  const [lotExpiry, setLotExpiry] = useState("");
   const [billName, setBillName] = useState<string | null>(null);
   const [billOpenId, setBillOpenId] = useState<string | null>(null);
   const bill = usePurchaseBill(branchId, billOpenId);
@@ -72,6 +74,8 @@ export default function ExpensesPage() {
         supplier: supplier.trim() || null,
         gstRate: taxPercent,
         billUrl,
+        lotNumber: lotNumber.trim() || null,
+        lotExpiry: lotExpiry || null,
       },
       {
         onSuccess: () => {
@@ -82,6 +86,8 @@ export default function ExpensesPage() {
           setGstRate("");
           setBillUrl(null);
           setBillName(null);
+          setLotNumber("");
+          setLotExpiry("");
         },
         onError: (err) => setError(err instanceof ApiError ? err.message : t("Could not save the purchase")),
       },
@@ -138,6 +144,14 @@ export default function ExpensesPage() {
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ex-supplier">{t("Supplier (optional)")}</Label>
               <Input id="ex-supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ex-lot">{t("Lot / batch no. (optional)")}</Label>
+              <Input id="ex-lot" value={lotNumber} onChange={(e) => setLotNumber(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ex-lot-exp">{t("This lot expires")}</Label>
+              <Input id="ex-lot-exp" type="date" value={lotExpiry} onChange={(e) => setLotExpiry(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="ex-gst">{t("GST rate %")}</Label>
