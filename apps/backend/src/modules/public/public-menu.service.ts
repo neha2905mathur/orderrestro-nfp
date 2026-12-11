@@ -14,6 +14,7 @@ import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.
 import { PaymentGatewaysService } from '../../payment-gateways/payment-gateways.service';
 import { OrdersService } from '../orders/orders.service';
 import { RatingsService } from '../ratings/ratings.service';
+import { WebPushService } from '../../push/web-push.service';
 import { AllergensService } from '../allergens/allergens.service';
 import { projectMenuAllergens } from '../allergens/allergen-projection';
 import {
@@ -33,6 +34,7 @@ export class PublicMenuService {
     private readonly sessions: TableSessionsService,
     private readonly ratings: RatingsService,
     private readonly allergens: AllergensService,
+    private readonly webPush: WebPushService,
   ) {}
 
   private async resolveTable(qrToken: string) {
@@ -340,6 +342,14 @@ export class PublicMenuService {
       );
       sessionGrant = await this.sessions.grantFor(session.id);
     }
+    // Staff hear about it even with the site closed. A push that fails must never
+    // cost the guest their order, so it is fire and forget.
+    this.webPush.sendToRestaurant(table.floor.branch.restaurantId, {
+      title: result.orderNumber ? `New order ${result.orderNumber}` : 'New order',
+      body: `${guestName} · table ${table.number} · ${items.length} item${items.length === 1 ? '' : 's'}`,
+      path: '/orders',
+      tag: `order-${result.id}`,
+    });
     // The way to rate THIS order later, made by the server and handed only to the phone that placed it.
     return {
       ...result,

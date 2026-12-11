@@ -113,6 +113,24 @@ export class WebPushService implements OnModuleInit {
   }
 
   /** Fire and forget: never throws, never slows the caller. */
+  /** Everyone in one restaurant who turned notifications on (fire and forget). */
+  sendToRestaurant(restaurantId: string, msg: WebPushMessage): void {
+    if (!this.enabled) return;
+    void this.deliverToRestaurant(restaurantId, msg).catch((e: Error) =>
+      this.log.warn(`Web push to restaurant failed: ${e.message}`),
+    );
+  }
+
+  private async deliverToRestaurant(restaurantId: string, msg: WebPushMessage) {
+    const subs = await this.prisma.webPushSubscription.findMany({
+      where: { user: { restaurantId } },
+      select: { userId: true },
+    });
+    const ids = [...new Set(subs.map((s) => s.userId))];
+    if (ids.length === 0) return;
+    await this.deliver(ids, msg);
+  }
+
   sendToUsers(userIds: string[], msg: WebPushMessage): void {
     if (!this.enabled || userIds.length === 0) return;
     void this.deliver(userIds, msg).catch((e: Error) =>
