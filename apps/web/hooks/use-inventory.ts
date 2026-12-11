@@ -591,6 +591,9 @@ export interface SupplierLedgerBill {
   invoiceNumber: string;
   invoiceDate: string;
   dueDate: string | null;
+  /** When this bill falls due: its own due date, else the supplier's credit days. */
+  dueOn?: string | null;
+  overdue?: boolean;
   totalAmount: number;
   amountPaid: number;
   creditedAmount: number;
@@ -608,10 +611,11 @@ export interface SupplierLedgerPayment {
 }
 
 export interface SupplierLedger {
-  supplier: { id: string; name: string; phone: string | null; gstNumber: string | null };
+  supplier: { id: string; name: string; phone: string | null; gstNumber: string | null; creditDays?: number | null };
   bills: SupplierLedgerBill[];
   payments: SupplierLedgerPayment[];
-  totals: { billed: number; paid: number; credited: number; outstanding: number };
+  creditDays?: number | null;
+  totals: { billed: number; paid: number; credited: number; outstanding: number; overdue?: number };
 }
 
 /** What one supplier is owed: bills, payments and the open balance. */
@@ -632,6 +636,20 @@ export function useDeleteSupplierPayment(branchId: string | null) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] });
       void qc.invalidateQueries({ queryKey: ["inventory", "supplier-ledger", branchId] });
+    },
+  });
+}
+
+/** Remove a bill that should never have existed (no payments, no return credit). */
+export function useDeleteSupplierInvoice(branchId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (invoiceId: string) =>
+      api.delete(`/inventory/supplier-invoices/${invoiceId}?branchId=${branchId}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-invoices", branchId] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "supplier-ledger", branchId] });
+      void qc.invalidateQueries({ queryKey: ["inventory", "suppliers", branchId] });
     },
   });
 }

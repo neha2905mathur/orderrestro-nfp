@@ -131,6 +131,93 @@ export class WebPushService implements OnModuleInit {
     await this.deliver(ids, msg);
   }
 
+  /**
+   * A guest's own phone, subscribed to the order it placed. One row per order,
+   * so this reaches only the phone that asked to hear about THAT order.
+   * Fire and forget, like every other push here.
+   */
+  sendToOrder(orderId: string, msg: WebPushMessage): void {
+    if (!this.enabled) return;
+    void this.deliverToOrder(orderId, msg).catch((e: Error) =>
+      this.log.warn(`Guest web push failed: ${e.message}`),
+    );
+  }
+
+  private async deliverToOrder(orderId: string, msg: WebPushMessage) {
+    const keys = this.keys;
+    if (!keys) return;
+    const subs = await this.prisma.guestPushSubscription.findMany({
+      where: { orderId },
+    });
+    if (subs.length === 0) return;
+    for (const sub of subs) {
+      try {
+        // Each phone gets its own page path: the guest page it subscribed from.
+        const payload = Buffer.from(
+          JSON.stringify({
+            title: msg.title,
+            body: msg.body,
+            path: msg.path ?? sub.pagePath ?? '/',
+            icon: msg.icon ?? ICON,
+            badge: msg.badge ?? BADGE,
+            ...(msg.tag ? { tag: msg.tag } : {}),
+            data: msg.data ?? {},
+          }),
+          'utf8',
+        );
+        const body = encryptPushPayload(sub, payload);
+        const res = await fetch(sub.endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: vapidAuthorization(sub.endpoint, keys),
+            'Content-Encoding': 'aes128gcm',
+            'Content-Type': 'application/octet-stream',
+            TTL: '3600',
+            Urgency: 'high',
+          },
+          body: new Uint8Array(body),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.status === 404 || res.status === 410) {
+          await this.prisma.guestPushSubscription.deleteMany({
+            where: { endpoint: sub.endpoint },
+          });
+          continue;
+        }
+        if (!res.ok) {
+          this.log.warn(
+            `Guest web push ${res.status}: ${(await res.text()).slice(0, 200)}`,
+          );
+        }
+      } catch (e) {
+        this.log.warn(`Guest web push send failed: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  /** The guest's phone asks to hear about its own order (accepted, ready). */
+  async subscribeOrder(
+    orderId: string,
+    sub: { endpoint: string; p256dh: string; auth: string; pagePath?: string },
+  ) {
+    await this.prisma.guestPushSubscription.upsert({
+      where: { endpoint: sub.endpoint },
+      create: {
+        orderId,
+        endpoint: sub.endpoint,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        pagePath: sub.pagePath?.slice(0, 300) ?? null,
+      },
+      update: {
+        orderId,
+        p256dh: sub.p256dh,
+        auth: sub.auth,
+        pagePath: sub.pagePath?.slice(0, 300) ?? null,
+      },
+    });
+  }
+
   sendToUsers(userIds: string[], msg: WebPushMessage): void {
     if (!this.enabled || userIds.length === 0) return;
     void this.deliver(userIds, msg).catch((e: Error) =>

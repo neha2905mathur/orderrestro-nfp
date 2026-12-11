@@ -17,6 +17,8 @@ export interface CartLine {
   allergyNote?: string;
   grossWeightGrams?: number;
   tareWeightGrams?: number;
+  // Item-level discount on this line (percent off), entered by staff.
+  discountPercent?: number;
 }
 
 /** Gross/tare capture for a weighed line; net = gross - tare. */

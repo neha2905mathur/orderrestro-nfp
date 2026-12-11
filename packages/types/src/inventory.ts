@@ -107,6 +107,9 @@ export const supplierSchema = z.object({
   address: z.string().optional(),
   gstNumber: z.string().optional(),
   notes: z.string().optional(),
+  // Days the supplier gives us to pay a bill (0 = pay on delivery). Shown as a
+  // due date on the ledger; never auto-pays anything.
+  creditDays: z.coerce.number().int().min(0).max(365).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 export type SupplierDto = z.infer<typeof supplierSchema>;

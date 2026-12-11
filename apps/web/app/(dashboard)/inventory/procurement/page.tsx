@@ -4,6 +4,7 @@ import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { MoreHorizontal } from "lucide-react";
 import { CreateInvoiceDialog } from "@/components/inventory/create-invoice-dialog";
+import { DeleteInvoiceButton } from "@/components/inventory/delete-invoice-button";
 import { CreatePurchaseRequestDialog } from "@/components/inventory/create-purchase-request-dialog";
 import { CreateQuotationDialog } from "@/components/inventory/create-quotation-dialog";
 import { InventoryTabs } from "@/components/inventory/inventory-tabs";
@@ -273,10 +274,15 @@ function SupplierInvoicesSection({ branchId }: { branchId: string | null }) {
                 <TableCell className="text-right tabular-nums">
                   {fmt.currency(Number(inv.amountPaid))}
                 </TableCell>
-                <TableCell className="w-32">
-                  {(inv.status === "UNPAID" || inv.status === "PARTIALLY_PAID") && (
-                    <RecordPaymentDialog branchId={branchId} invoice={inv} />
-                  )}
+                <TableCell className="w-48">
+                  <div className="flex items-center gap-2">
+                    {(inv.status === "UNPAID" || inv.status === "PARTIALLY_PAID") && (
+                      <RecordPaymentDialog branchId={branchId} invoice={inv} />
+                    )}
+                    {Number(inv.amountPaid) === 0 && (
+                      <DeleteInvoiceButton branchId={branchId} invoiceId={inv.id} invoiceNumber={inv.invoiceNumber} />
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

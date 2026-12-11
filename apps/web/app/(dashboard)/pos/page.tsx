@@ -139,7 +139,10 @@ function PosPageInner() {
               quantity: l.quantity,
               total: l.unitPrice * l.quantity,
             })),
-            subtotal: lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0),
+            subtotal: lines.reduce(
+              (s, l) => s + l.unitPrice * l.quantity * (1 - (l.discountPercent ?? 0) / 100),
+              0,
+            ),
           },
     );
   }, [lines, activeOrder]);
@@ -286,6 +289,14 @@ function PosPageInner() {
     );
   };
 
+  // Item-level discount on one cart line (percent off). The server re-does
+  // this arithmetic; this only drives the on-screen total.
+  const updateLineDiscount = (key: string, percent: number | undefined) => {
+    setLines((prev) =>
+      prev.map((l) => (l.key === key ? { ...l, discountPercent: percent } : l)),
+    );
+  };
+
   const updateLineCourse = (key: string, courseId: string | undefined) => {
     setLines((prev) =>
       prev.map((l) => {
@@ -352,6 +363,7 @@ function PosPageInner() {
       ...(l.grossWeightGrams != null
         ? { grossWeightGrams: l.grossWeightGrams, tareWeightGrams: l.tareWeightGrams ?? 0 }
         : {}),
+      ...(l.discountPercent ? { discountPercent: l.discountPercent } : {}),
       ...(l.portion
         ? {
             portion: l.portion.kind,
@@ -595,6 +607,7 @@ function PosPageInner() {
                 ticketMode={ticketMode}
                 courses={activeCourses}
                 onCourseChange={updateLineCourse}
+                onLineDiscount={updateLineDiscount}
               />
             )}
           </Card>

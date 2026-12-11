@@ -1010,6 +1010,9 @@ model Supplier {
   address     String?
   gstNumber   String?
   notes       String?
+  // How many days the supplier gives us to pay a bill. The ledger uses it to
+  // show when a bill falls due; nothing is enforced or auto-paid from it.
+  creditDays  Int?
   isActive    Boolean @default(true)
 
   createdAt DateTime @default(now())
@@ -1481,6 +1484,9 @@ model MenuItem {
 
   name        String
   sku         String?
+  // GST classification printed on the tax invoice. Optional: an item without
+  // one still bills exactly as before.
+  hsnCode     String?
   description String?
   imageUrl    String?
 
@@ -1889,6 +1895,8 @@ model Order {
   payments            Payment[]
   giftCardRedemptions GiftCardRedemption[]
   refunds             Refund[]
+  cancelRequests      OrderCancelRequest[]
+  guestPushSubs       GuestPushSubscription[]
 
   @@unique([branchId, orderNumber])
   @@unique([branchId, clientRequestId])
@@ -1897,6 +1905,45 @@ model Order {
   @@index([branchId, deliveryStatus])
   @@index([integrationKeyId])
   @@map("orders")
+}
+
+// A guest asking the restaurant to call off an order they cannot cancel
+// themselves (already paid, or the kitchen has started). Staff decide; money
+// is only ever moved by a person using Refund.
+model OrderCancelRequest {
+  id       String @id @default(cuid())
+  orderId  String
+  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  branchId String
+
+  reason      String?
+  status      String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  requestedAt DateTime  @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  decisionNote String?
+
+  @@index([orderId])
+  @@index([branchId, status])
+  @@map("order_cancel_requests")
+}
+
+// A guest's own phone, subscribed to hear about the order it placed (accepted,
+// ready). Scoped to one order and dropped when that order closes.
+model GuestPushSubscription {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  // The guest page this phone was on when it subscribed, so a tapped
+  // notification opens that order's page instead of a bare site root.
+  pagePath  String?
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@map("guest_push_subscriptions")
 }
 
 model OrderItem {
@@ -1911,9 +1958,16 @@ model OrderItem {
   nameSnapshot      String
   unitPriceSnapshot Decimal @db.Decimal(12, 2)
   taxRateSnapshot   Decimal @db.Decimal(5, 2)
+  // GST HSN/SAC of the item at the time it was sold, so a later menu edit can
+  // never rewrite a printed bill.
+  hsnCodeSnapshot   String?
 
   quantity    Int           @default(1)
   lineTotal   Decimal       @db.Decimal(12, 2)
+  // Item-level discount, entered on that line and already taken off
+  // lineTotal: a percentage, a flat amount, or both. Null = no discount.
+  discountPercent Decimal? @db.Decimal(5, 2)
+  discountAmount  Decimal? @db.Decimal(12, 2)
   kitchenNote String?
   status      KotItemStatus @default(NEW)
 

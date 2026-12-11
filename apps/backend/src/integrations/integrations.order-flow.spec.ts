@@ -169,6 +169,7 @@ function build(opts: { zones?: boolean; pausedUntil?: Date } = {}) {
     { emitForBranch: jest.fn() } as never,
     {} as never,
     {} as never,
+    { sendToOrder: jest.fn(), sendToRestaurant: jest.fn() } as never,
   );
   const service = new IntegrationsService(
     prisma,

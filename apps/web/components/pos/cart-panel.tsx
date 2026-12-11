@@ -63,6 +63,7 @@ export function CartPanel({
   ticketMode = "KDS",
   courses = [],
   onCourseChange,
+  onLineDiscount,
 }: {
   lines: CartLine[];
   pauseLabels: ReadonlyMap<string, string>;
@@ -98,6 +99,8 @@ export function CartPanel({
   /** Active branch courses for the per-line course picker (empty = feature off). */
   courses?: { id: string; name: string }[];
   onCourseChange?: (key: string, courseId: string | undefined) => void;
+  /** Item-level discount on one line, as a percentage off that line. */
+  onLineDiscount?: (key: string, percent: number | undefined) => void;
 }) {
   const fmt = useStaffFormat();
   const { t: translate, t } = useI18n();
@@ -381,8 +384,37 @@ export function CartPanel({
                       </Select>
                     )}
                     <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
-                      {fmt.currency(line.unitPrice * line.quantity)}
+                      {fmt.currency(
+                        line.unitPrice *
+                          line.quantity *
+                          (1 - (line.discountPercent ?? 0) / 100),
+                      )}
+                      {line.discountPercent ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          {translate("{pct}% off", { pct: line.discountPercent })}
+                        </span>
+                      ) : null}
                     </p>
+                    {onLineDiscount && (
+                      <label className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                        {translate("Item discount %")}
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="1"
+                          inputMode="decimal"
+                          className="h-8 w-16"
+                          aria-label={translate("Item discount percent for {name}", { name })}
+                          value={line.discountPercent ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            const pct = raw === "" ? undefined : Math.min(100, Math.max(0, Number(raw)));
+                            onLineDiscount(line.key, Number.isFinite(pct as number) ? pct : undefined);
+                          }}
+                        />
+                      </label>
+                    )}
                   </div>
                   <div className="flex items-center gap-1">
                     {/* Weighed lines are quantity-1 by construction; the

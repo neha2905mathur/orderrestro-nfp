@@ -36,6 +36,8 @@ export const menuItemSchema = z.object({
   stationId: z.string().optional(),
   name: z.string().min(1),
   sku: z.string().optional(),
+  // GST HSN/SAC code printed on the tax invoice. Optional.
+  hsnCode: z.string().max(12).optional(),
   description: z.string().optional(),
   imageUrl: z.string().nullable().optional(),
   price: z.coerce.number().nonnegative(),

@@ -93,6 +93,62 @@ export class PublicMenuController {
   }
 
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
+  @Post('menu/:qrToken/orders/:orderId/cancel-request')
+  requestCancel(
+    @Param('qrToken') qrToken: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { reason?: string },
+    @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
+  ) {
+    return this.publicMenuService.requestCancel(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+      typeof body?.reason === 'string' ? body.reason : undefined,
+    );
+  }
+
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Get('menu/:qrToken/orders/:orderId/receipt')
+  receipt(
+    @Param('qrToken') qrToken: string,
+    @Param('orderId') orderId: string,
+    @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
+  ) {
+    return this.publicMenuService.receipt(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('menu/:qrToken/orders/:orderId/push-subscribe')
+  subscribeOrderPush(
+    @Param('qrToken') qrToken: string,
+    @Param('orderId') orderId: string,
+    @Body() body: { endpoint?: string; p256dh?: string; auth?: string },
+    @Headers('x-table-session') sessionToken?: string,
+    @Headers('x-order-token') orderToken?: string,
+  ) {
+    return this.publicMenuService.subscribeOrderPush(
+      qrToken,
+      orderId,
+      {
+        endpoint: body?.endpoint as string,
+        p256dh: body?.p256dh as string,
+        auth: body?.auth as string,
+      },
+      sessionToken,
+      orderToken,
+    );
+  }
+
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
   @Post('menu/:qrToken/orders/:orderId/cancel')
   cancelOrder(
     @Param('qrToken') qrToken: string,

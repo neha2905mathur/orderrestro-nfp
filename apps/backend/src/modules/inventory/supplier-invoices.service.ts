@@ -22,7 +22,7 @@ export class SupplierInvoicesService {
   async supplierLedger(branchId: string, supplierId: string) {
     const supplier = await this.prisma.supplier.findFirst({
       where: { id: supplierId, branchId },
-      select: { id: true, name: true, phone: true, gstNumber: true },
+      select: { id: true, name: true, phone: true, gstNumber: true, creditDays: true },
     });
     if (!supplier) throw new NotFoundException('Supplier not found');
     const invoices = await this.prisma.supplierInvoice.findMany({
@@ -43,19 +43,37 @@ export class SupplierInvoicesService {
         },
       },
     });
+    const creditDays = supplier.creditDays ?? null;
     const bills = invoices.map((i) => {
       const total = Number(i.totalAmount);
       const paid = Number(i.amountPaid);
       const credited = Number(i.creditedAmount);
+      const outstanding = round2(Math.max(0, total - paid - credited));
+      // When this bill falls due: the invoice's own due date if it has one,
+      // otherwise the supplier's credit days counted from the bill date.
+      const explicitDue = i.dueDate
+        ? i.dueDate.toISOString().slice(0, 10)
+        : null;
+      let dueByTerms: string | null = null;
+      if (!explicitDue && creditDays != null) {
+        const d = new Date(i.invoiceDate);
+        d.setDate(d.getDate() + creditDays);
+        dueByTerms = d.toISOString().slice(0, 10);
+      }
+      const dueOn = explicitDue ?? dueByTerms;
+      const overdue =
+        !!dueOn && outstanding > 0 && dueOn < new Date().toISOString().slice(0, 10);
       return {
         id: i.id,
         invoiceNumber: i.invoiceNumber,
         invoiceDate: i.invoiceDate.toISOString().slice(0, 10),
         dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
+        dueOn,
+        overdue,
         totalAmount: round2(total),
         amountPaid: round2(paid),
         creditedAmount: round2(credited),
-        outstanding: round2(Math.max(0, total - paid - credited)),
+        outstanding,
         status: i.status,
       };
     });
@@ -75,7 +93,9 @@ export class SupplierInvoicesService {
       supplier,
       bills,
       payments,
+      creditDays,
       totals: {
+        overdue: round2(bills.reduce((sum, b) => sum + (b.overdue ? b.outstanding : 0), 0)),
         billed: round2(bills.reduce((sum, b) => sum + b.totalAmount, 0)),
         paid: round2(bills.reduce((sum, b) => sum + b.amountPaid, 0)),
         credited: round2(bills.reduce((sum, b) => sum + b.creditedAmount, 0)),
@@ -251,6 +271,22 @@ export class SupplierInvoicesService {
 
       return payment;
     });
+  }
+
+  /**
+   * Removes a bill that should never have existed (typed twice, wrong supplier).
+   * Only an empty bill can go: no payment, no return credit. A bill with money
+   * against it is cancelled instead, so the money trail is never erased.
+   */
+  async deleteInvoice(branchId: string, id: string) {
+    const invoice = await this.getInvoice(branchId, id);
+    if (Number(invoice.amountPaid) > 0 || Number(invoice.creditedAmount) > 0) {
+      throw new BadRequestException(
+        'This bill already has payments or return credit recorded - cancel it instead of deleting it',
+      );
+    }
+    await this.prisma.supplierInvoice.delete({ where: { id } });
+    return { ok: true };
   }
 
   async cancelInvoice(branchId: string, id: string) {

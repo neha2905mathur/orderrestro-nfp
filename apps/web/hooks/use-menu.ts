@@ -50,6 +50,8 @@ export interface MenuItem {
   weightPricePerKg: string | null;
   defaultCourseId: string | null;
   taxRatePercent: string;
+  // GST HSN/SAC printed on the tax invoice; optional.
+  hsnCode?: string | null;
   isVeg: boolean;
   isActive: boolean;
   pausedUntil?: string | null;

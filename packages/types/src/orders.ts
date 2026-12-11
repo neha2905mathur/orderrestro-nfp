@@ -53,6 +53,11 @@ export const cartItemSchema = z.object({
   portion: z.enum(["HALF", "FULL", "CUSTOM"]).optional(),
   customPrice: z.number().nonnegative().max(1_000_000).optional(),
   customLabel: z.string().trim().max(40).optional(),
+  // Item-level discount on THIS line, entered by staff at the till: a
+  // percentage off the line and/or a flat rupee amount off it. Staff-only;
+  // the server refuses both on guest-facing orders.
+  discountPercent: z.number().min(0).max(100).optional(),
+  discountAmount: z.number().nonnegative().max(1_000_000).optional(),
   // Per-diner assignment (#203, staff POS only): seat number and a
   // staff-entered allergy/dietary note for that diner. Free text entered
   // by staff — never inferred from menu allergen data.

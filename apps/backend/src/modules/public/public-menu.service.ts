@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import type { CartItemDto } from '@nodedr-restaurant/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { round2 } from '../orders/pricing';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import { PaymentGatewaysService } from '../../payment-gateways/payment-gateways.service';
@@ -844,6 +846,14 @@ export class PublicMenuService {
         openRequests: requests.map((r) => r.type),
       };
     }
+    // The guest's own cancel request, if they made one, and what it means for
+    // their money. Only ever the truth the server holds: a request is not an
+    // approval, and a refund is never promised until staff actually do it.
+    const cancelRequest = await this.prisma.orderCancelRequest.findFirst({
+      where: { orderId: order.id },
+      orderBy: { requestedAt: 'desc' },
+      select: { status: true, requestedAt: true, decidedAt: true, decisionNote: true },
+    });
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped on purpose: the guest never sees kitchen tickets
     const { kots: _kitchenTickets, ...rest } = order;
     return {
@@ -851,12 +861,183 @@ export class PublicMenuService {
         ...rest,
         paid: order.status === 'PAID',
         kitchen,
+        cancelRequest: cancelRequest
+          ? {
+              status: cancelRequest.status,
+              requestedAt: cancelRequest.requestedAt.toISOString(),
+              decidedAt: cancelRequest.decidedAt?.toISOString() ?? null,
+              // Staff note is shown as written; the money line is ours and is
+              // only ever "ask the counter" - the app cannot promise a date.
+              note: cancelRequest.decisionNote ?? null,
+            }
+          : null,
         // FAILED / EXPIRED tell the page to offer "try again" or "pay at the register"; never "paid".
         lastPayment: lastPay?.status ?? null,
         paged: !!call && ['PENDING', 'SENT'].includes(call.state),
       },
       openRequests: requests.map((r) => r.type),
     };
+  }
+
+  /**
+   * A guest asks the restaurant to cancel an order they cannot cancel
+   * themselves: it is already paid, or the kitchen has started. Staff decide.
+   * Nothing here moves money - an approved request still needs a person to
+   * press Refund, because only a human can judge a refund.
+   */
+  async requestCancel(
+    qrToken: string,
+    orderId: string,
+    sessionToken?: string,
+    orderToken?: string,
+    reason?: string,
+  ) {
+    const { table, order } = await this.tableOrder(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
+    const existing = await this.prisma.orderCancelRequest.findFirst({
+      where: { orderId, status: 'PENDING' },
+      select: { id: true, requestedAt: true },
+    });
+    if (existing) return { requested: true, alreadyRequested: true };
+    const paid = await this.prisma.payment.count({ where: { orderId } });
+    const kots = await this.prisma.kot.findMany({
+      where: { orderId },
+      select: { status: true },
+    });
+    const started = kots.some(
+      (k) => k.status !== 'NEW' && k.status !== 'CANCELLED' && k.status !== 'REJECTED',
+    );
+    if (paid === 0 && !started) {
+      throw new BadRequestException(
+        'You can still cancel this order yourself - tap Cancel order',
+      );
+    }
+    const cleaned = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+    await this.prisma.orderCancelRequest.create({
+      data: {
+        orderId: order.id,
+        branchId: order.branchId,
+        reason: cleaned || null,
+      },
+    });
+    this.webPush.sendToRestaurant(table.floor.branch.restaurantId, {
+      title: order.orderNumber
+        ? `Cancel request ${order.orderNumber}`
+        : 'Cancel request',
+      body: `Table ${table.number}${paid > 0 ? ' \u00b7 paid online' : ''} - open Orders to approve or reject`,
+      path: '/orders',
+      tag: `cancelreq-${order.id}`,
+    });
+    this.realtime.emitToBranch(order.branchId, 'order.updated', {
+      id: order.id,
+      cancelRequest: 'PENDING',
+    });
+    return { requested: true, alreadyRequested: false };
+  }
+
+  /**
+   * The guest's own bill, for saving or printing. Read-only and limited to the
+   * order this phone placed (visit grant or per-order token), and only once the
+   * bill exists in some form.
+   */
+  async receipt(
+    qrToken: string,
+    orderId: string,
+    sessionToken?: string,
+    orderToken?: string,
+  ) {
+    const table = await this.resolveTable(qrToken);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, tableId: table.id },
+      include: {
+        items: { select: { id: true, nameSnapshot: true, quantity: true, lineTotal: true, taxRateSnapshot: true, discountPercent: true, discountAmount: true, hsnCodeSnapshot: true } },
+        payments: { select: { method: true, amount: true, createdAt: true } },
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    const owns =
+      (!table.floor.branch.restaurant.requireTableSession &&
+        this.ratings.ownsOrder(orderToken, order.id)) ||
+      (await this.hasVisitProof(table.id, sessionToken, orderToken));
+    if (!owns)
+      throw new ForbiddenException('This order is not on this device');
+    const restaurant = await this.prisma.branch.findUnique({
+      where: { id: table.floor.branchId },
+      select: { name: true, address: true, gstNumber: true, phone: true },
+    });
+    const items = order.items.map((i) => ({
+      name: i.nameSnapshot,
+      quantity: i.quantity,
+      lineTotal: Number(i.lineTotal),
+      taxRatePercent: Number(i.taxRateSnapshot),
+      discountPercent: i.discountPercent ? Number(i.discountPercent) : null,
+      discountAmount: i.discountAmount ? Number(i.discountAmount) : null,
+      hsnCode: i.hsnCodeSnapshot ?? null,
+    }));
+    const taxByRate = new Map<number, number>();
+    for (const i of items) {
+      const rate = i.taxRatePercent;
+      const rateFrac = rate / 100;
+      const tax = rateFrac > 0 ? i.lineTotal - i.lineTotal / (1 + rateFrac) : 0;
+      taxByRate.set(rate, (taxByRate.get(rate) ?? 0) + tax);
+    }
+    return {
+      orderNumber: order.orderNumber,
+      status: order.status,
+      placedAt: order.createdAt.toISOString(),
+      tableNumber: table.number,
+      guestName: order.guestName,
+      restaurant,
+      items,
+      subtotal: Number(order.subtotal),
+      discountAmount: Number(order.discountAmount),
+      taxAmount: Number(order.taxAmount),
+      total: Number(order.totalAmount),
+      taxLines: [...taxByRate.entries()].map(([rate, amount]) => ({
+        rate,
+        amount: round2(amount),
+      })),
+      payments: order.payments.map((p) => ({
+        method: p.method,
+        amount: Number(p.amount),
+        at: p.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /** This phone asks to hear about its own order (accepted, ready). */
+  async subscribeOrderPush(
+    qrToken: string,
+    orderId: string,
+    sub: { endpoint: string; p256dh: string; auth: string },
+    sessionToken?: string,
+    orderToken?: string,
+  ) {
+    const { order } = await this.tableOrder(
+      qrToken,
+      orderId,
+      sessionToken,
+      orderToken,
+    );
+    if (
+      typeof sub?.endpoint !== 'string' ||
+      typeof sub.p256dh !== 'string' ||
+      typeof sub.auth !== 'string' ||
+      sub.endpoint.length > 500
+    ) {
+      throw new BadRequestException('Bad push subscription');
+    }
+    await this.webPush.subscribeOrder(order.id, {
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      pagePath: `/order/${qrToken}`,
+    });
+    return { ok: true };
   }
 
   /** "Call waiter" / "Bring the bill". One open request per type per table. */

@@ -66,6 +66,8 @@ interface ReceiptOrder {
     unitPriceSnapshot: number;
     lineTotal: number;
     taxRateSnapshot: number;
+    // GST HSN/SAC as it was when the item was sold (printed when set).
+    hsnCodeSnapshot?: string | null;
     weightGrams?: number | null;
     weightPricePerKgSnapshot?: number | null;
     grossWeightGrams?: number | null;
@@ -132,6 +134,10 @@ export function buildReceiptHtml({
           }${
             Number(item.taxRateSnapshot) > 0
               ? `<div class="sub">${esc(taxLabel)} @ ${item.taxRateSnapshot}%</div>`
+              : ''
+          }${
+            item.hsnCodeSnapshot
+              ? `<div class="sub">HSN ${esc(item.hsnCodeSnapshot)}</div>`
               : ''
           }</td>
           <td class="num">${item.quantity}</td>

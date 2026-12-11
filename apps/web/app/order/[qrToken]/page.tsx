@@ -23,6 +23,7 @@ import { LOCALE_TAGS } from "@/lib/i18n/locales";
 import { api, ApiError } from "@/lib/api";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { playSuccessChime, playWarningSound, vibrateSuccess } from "@/lib/celebrate";
+import { pushSupported, subscribeToPush } from "@/lib/web-push";
 import { formatCurrency } from "@/lib/format";
 import { toInclusivePrice } from "@/lib/pricing-preview";
 import { uuid } from "@/lib/uuid";
@@ -76,6 +77,7 @@ interface PublicStatus {
     kitchen: "WAITING_PAYMENT" | "SENT" | "NEW" | "PREPARING" | "READY" | "SERVED";
     lastPayment?: "CREATED" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "NEEDS_REVIEW" | null;
     paged: boolean;
+    cancelRequest?: { status: string; requestedAt: string; decidedAt: string | null; note: string | null } | null;
     items?: { id: string; menuItemId: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
   // True when the table is not Available and this device holds no valid
@@ -190,6 +192,10 @@ export default function PublicMenuPage({
   const [ackedCancelId, setAckedCancelId] = useState<string | null>(null);
   // "Cancel my order" - asked once before it happens, because it cannot be undone.
   const [cancelAsk, setCancelAsk] = useState(false);
+  // Guest notifications for this order ("ready" on their own phone).
+  const [notifyState, setNotifyState] = useState<"idle" | "asking" | "on" | "error">("idle");
+  // A cancel request the guest sent because they could not cancel themselves.
+  const [askStaff, setAskStaff] = useState(false);
   const cancelSoundPlayed = useRef(false);
   const hdr = (orderId?: string): RequestInit => {
     const g = grantRef.current ?? grant;
@@ -421,6 +427,40 @@ export default function PublicMenuPage({
       void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
     },
   });
+
+  // The guest asks a person to cancel, for the cases the app refuses: the money
+  // is already taken, or the kitchen has started. Nothing here moves money.
+  const requestCancel = useMutation({
+    mutationFn: (orderId: string) =>
+      api.post(`/public/menu/${qrToken}/orders/${orderId}/cancel-request`, {}, hdr(orderId)),
+    onSuccess: () => {
+      setAskStaff(false);
+      setPayError(null);
+      void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+    },
+    onError: (e) => {
+      setAskStaff(false);
+      setPayError(e instanceof ApiError ? e.message : "order.cancelFailed");
+      void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+    },
+  });
+
+  const enableOrderNotifications = async (orderId: string) => {
+    setNotifyState("asking");
+    try {
+      const cfg = await api.get<{ enabled: boolean; publicKey: string }>("/push/web/config");
+      if (!cfg.enabled || !cfg.publicKey) throw new Error("off");
+      const sub = await subscribeToPush(cfg.publicKey);
+      await api.post(
+        `/public/menu/${qrToken}/orders/${orderId}/push-subscribe`,
+        { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+        hdr(orderId),
+      );
+      setNotifyState("on");
+    } catch {
+      setNotifyState("error");
+    }
+  };
 
   // One ask-then-cancel block, used on both waiting screens.
   const cancelBlock = (orderId: string) =>
@@ -857,6 +897,53 @@ export default function PublicMenuPage({
               {payError && <p role="alert" className="max-w-sm text-sm font-medium">{t(payError)}</p>}
             </div>
           )}
+          {status?.order?.cancelRequest && (
+            <div className="mt-2 w-full rounded-2xl bg-white/15 px-4 py-3 text-sm" role="status">
+              {status.order.cancelRequest.status === "PENDING" && <p>{t("order.cancelRequestSent")}</p>}
+              {status.order.cancelRequest.status === "APPROVED" && (
+                <p>{status.order.paid ? t("order.cancelApprovedRefund") : t("order.cancelApproved")}</p>
+              )}
+              {status.order.cancelRequest.status === "REJECTED" && <p>{t("order.cancelRejected")}</p>}
+              {status.order.cancelRequest.note && <p className="mt-1 text-xs opacity-90">{status.order.cancelRequest.note}</p>}
+            </div>
+          )}
+          {!status?.order?.cancelRequest && (status?.order?.paid || (!!kitchenStage && kitchenStage !== "NEW")) && (
+            <div className="mt-1 flex flex-col items-center gap-2">
+              {askStaff ? (
+                <>
+                  <p className="max-w-sm text-sm font-medium">{t("order.askStaffConfirm")}</p>
+                  <div className="flex gap-2">
+                    <Button variant="destructive" className="h-11" disabled={requestCancel.isPending} onClick={() => requestCancel.mutate((status?.order?.id ?? myOrderId)!)}>
+                      {requestCancel.isPending ? t("order.cancelling") : t("order.cancelYes")}
+                    </Button>
+                    <Button variant="outline" className="h-11 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setAskStaff(false)}>{t("order.cancelNo")}</Button>
+                  </div>
+                </>
+              ) : (
+                <Button variant="ghost" className="text-sm text-white/85 underline hover:bg-white/10 hover:text-white" onClick={() => { setPayError(null); setAskStaff(true); }}>
+                  {t("order.askStaffCancel")}
+                </Button>
+              )}
+              {payError && <p role="alert" className="max-w-sm text-sm font-medium">{t(payError)}</p>}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            {pushSupported() && notifyState !== "on" && (
+              <Button
+                variant="outline"
+                className="border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white"
+                disabled={notifyState === "asking"}
+                onClick={() => void enableOrderNotifications((status?.order?.id ?? myOrderId)!)}
+              >
+                {notifyState === "asking" ? t("order.notifyAsking") : t("order.notifyReady")}
+              </Button>
+            )}
+            {notifyState === "on" && <p className="text-xs opacity-90">{t("order.notifyOn")}</p>}
+            {notifyState === "error" && <p className="text-xs opacity-90">{t("order.notifyFailed")}</p>}
+          </div>
+          <a className="text-sm underline opacity-90" href={`/order/${qrToken}/receipt/${status?.order?.id ?? myOrderId}`} target="_blank" rel="noreferrer">
+            {t("order.receiptLink")}
+          </a>
           <Button variant="outline" className="mt-3 border-white/70 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => setPlaced(null)}>
             {t("order.orderMore")}
           </Button>

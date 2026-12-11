@@ -169,6 +169,7 @@ function toEscposOrder(
       unitPriceSnapshot: Number(item.unitPriceSnapshot),
       lineTotal: Number(item.lineTotal),
       taxRateSnapshot: Number(item.taxRateSnapshot),
+      hsnCodeSnapshot: item.hsnCodeSnapshot ?? null,
       weightGrams: item.weightGrams ?? null,
       weightPricePerKgSnapshot: item.weightPricePerKgSnapshot
         ? Number(item.weightPricePerKgSnapshot)
@@ -415,6 +416,39 @@ export class OrdersController {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     const { reason } = body as { reason: string };
     return this.ordersService.rejectOrder(branchId, id, user.id, reason);
+  }
+
+  // Guest cancel requests: what a guest asked for when they could not cancel
+  // themselves, and a person's yes or no. Money is never moved here.
+  @Auth('orders.create')
+  @Get('cancel-requests')
+  async cancelRequests(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.ordersService.listCancelRequests(branchId);
+  }
+
+  @Auth('orders.cancel')
+  @Post('cancel-requests/:requestId/decide')
+  async decideCancelRequest(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('requestId') requestId: string,
+    @Body() body: { action?: 'APPROVE' | 'REJECT'; note?: string },
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    if (body?.action !== 'APPROVE' && body?.action !== 'REJECT') {
+      throw new BadRequestException('action must be APPROVE or REJECT');
+    }
+    return this.ordersService.decideCancelRequest(
+      branchId,
+      requestId,
+      user.id,
+      body.action,
+      typeof body?.note === 'string' ? body.note : undefined,
+    );
   }
 
   @Auth('orders.cancel')

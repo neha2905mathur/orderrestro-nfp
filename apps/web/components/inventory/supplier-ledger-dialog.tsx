@@ -89,6 +89,7 @@ export function SupplierLedgerDialog({ branchId, supplier }: { branchId: string 
                     <th className="py-2 pr-2 font-medium">{t("Date")}</th>
                     <th className="py-2 pr-2 text-right font-medium">{t("Total")}</th>
                     <th className="py-2 pr-2 text-right font-medium">{t("Paid")}</th>
+                    <th className="py-2 pr-2 font-medium">{t("Due")}</th>
                     <th className="py-2 pr-2 text-right font-medium">{t("Open")}</th>
                     <th className="py-2" />
                   </tr>
@@ -100,6 +101,16 @@ export function SupplierLedgerDialog({ branchId, supplier }: { branchId: string 
                       <td className="py-2 pr-2 tabular-nums text-muted-foreground">{b.invoiceDate}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{fmt.currency(b.totalAmount)}</td>
                       <td className="py-2 pr-2 text-right tabular-nums">{fmt.currency(b.amountPaid)}</td>
+                      <td className="py-2 pr-2 tabular-nums">
+                        {b.dueOn ? (
+                          <span className={b.overdue && b.outstanding > 0 ? "font-medium text-destructive" : "text-muted-foreground"}>
+                            {b.dueOn}
+                            {b.overdue && b.outstanding > 0 ? ` \u00b7 ${t("overdue")}` : ""}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">\u2014</span>
+                        )}
+                      </td>
                       <td className="py-2 pr-2 text-right tabular-nums font-medium">{fmt.currency(b.outstanding)}</td>
                       <td className="py-2 text-right">
                         {b.outstanding > 0 && payFor !== b.id && (

@@ -37,6 +37,7 @@ import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import {
   computeOrderTotals,
   priceLine,
+  priceLineWithDiscount,
   round2,
   toEffectiveInclusiveUnitPrice,
 } from './pricing';
@@ -56,6 +57,7 @@ import {
   type OnlinePriceAdjust,
 } from '../../common/online-price';
 import { ReferralsService } from '../referrals/referrals.service';
+import { WebPushService } from '../../push/web-push.service';
 import { VerifactuService } from '../verifactu/verifactu.service';
 import { fromMinor } from '../../payment-gateways/money';
 
@@ -147,6 +149,7 @@ export class OrdersService {
     private readonly webhooks: WebhooksService,
     private readonly verifactu: VerifactuService,
     private readonly referrals: ReferralsService,
+    private readonly webPush: WebPushService,
   ) {}
 
   async listOpen(branchId: string, tableId?: string) {
@@ -552,6 +555,9 @@ export class OrdersService {
               tareWeightGrams: line.weighted?.tareWeightGrams ?? null,
               quantity: line.cartItem.quantity,
               lineTotal: line.priced.lineTotal,
+              discountPercent: line.lineDiscount.percent,
+              discountAmount: line.lineDiscount.amount,
+              hsnCodeSnapshot: line.menuItem.hsnCode,
               kitchenNote: line.cartItem.kitchenNote,
               seatNumber: line.seat.seatNumber,
               allergyNote: line.seat.allergyNote,
@@ -743,6 +749,9 @@ export class OrdersService {
               tareWeightGrams: line.weighted?.tareWeightGrams ?? null,
               quantity: line.cartItem.quantity,
               lineTotal: line.priced.lineTotal,
+              discountPercent: line.lineDiscount.percent,
+              discountAmount: line.lineDiscount.amount,
+              hsnCodeSnapshot: line.menuItem.hsnCode,
               kitchenNote: line.cartItem.kitchenNote,
               seatNumber: line.seat.seatNumber,
               allergyNote: line.seat.allergyNote,
@@ -954,6 +963,12 @@ export class OrdersService {
       if (!this.isDeferred(order.scheduledFor ?? undefined)) {
         await this.generateKots(tx, orderId, branchId, order.items);
       }
+    });
+    // The guest's own phone, if it asked to hear about this order.
+    this.webPush.sendToOrder(orderId, {
+      title: 'Order accepted',
+      body: `Order ${order.orderNumber} is with the kitchen now`,
+      tag: `order-${orderId}`,
     });
     this.realtime.emitToBranch(branchId, 'order.updated', {
       id: orderId,
@@ -1411,6 +1426,127 @@ export class OrdersService {
       source: options.source ?? 'STAFF',
       confirmStarted: options.confirmStarted,
     });
+  }
+
+  // ----- guest cancel requests ------------------------------------------------
+
+  /** Requests a guest sent that still need a yes or a no. */
+  listCancelRequests(branchId: string) {
+    return this.prisma.orderCancelRequest.findMany({
+      where: { branchId, status: 'PENDING' },
+      orderBy: { requestedAt: 'asc' },
+      select: {
+        id: true,
+        orderId: true,
+        reason: true,
+        requestedAt: true,
+        order: {
+          select: {
+            orderNumber: true,
+            status: true,
+            totalAmount: true,
+            table: { select: { number: true } },
+            payments: { select: { id: true, amount: true, method: true } },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * A person answers a guest's cancel request. Approving an unpaid order takes
+   * it off the floor here. Approving a PAID order does not touch the money:
+   * it is flagged so a human presses Refund, because a refund is a decision
+   * about someone's money and never an automatic consequence of a tap.
+   */
+  async decideCancelRequest(
+    branchId: string,
+    requestId: string,
+    userId: string,
+    action: 'APPROVE' | 'REJECT',
+    note?: string,
+  ) {
+    const req = await this.prisma.orderCancelRequest.findFirst({
+      where: { id: requestId, branchId },
+      include: {
+        order: {
+          select: {
+            id: true,
+            orderNumber: true,
+            status: true,
+            payments: { select: { id: true, amount: true } },
+          },
+        },
+      },
+    });
+    if (!req) throw new NotFoundException('Cancel request not found');
+    if (req.status !== 'PENDING')
+      throw new ConflictException('This request was already answered');
+    const cleaned = note?.trim().slice(0, 300) || null;
+
+    if (action === 'REJECT') {
+      const rejected = await this.prisma.orderCancelRequest.update({
+        where: { id: req.id },
+        data: {
+          status: 'REJECTED',
+          decidedAt: new Date(),
+          decidedById: userId,
+          decisionNote: cleaned,
+        },
+      });
+      this.webPush.sendToOrder(req.orderId, {
+        title: 'Cancel request declined',
+        body: 'Please talk to the staff at the counter',
+        tag: `cancelreq-${req.orderId}`,
+      });
+      return { request: rejected, cancelled: false, refundRequired: false };
+    }
+
+    const paidAmount = req.order.payments.reduce(
+      (sum, p) => sum + Number(p.amount),
+      0,
+    );
+    let cancelled = false;
+    if (paidAmount <= 0 && req.order.status === 'OPEN') {
+      await this.cancelOrder(
+        branchId,
+        req.orderId,
+        userId,
+        cleaned || 'Guest asked to cancel and the staff approved it',
+        { source: 'CUSTOMER', confirmStarted: true },
+      );
+      cancelled = true;
+    }
+    const approved = await this.prisma.orderCancelRequest.update({
+      where: { id: req.id },
+      data: {
+        status: 'APPROVED',
+        decidedAt: new Date(),
+        decidedById: userId,
+        decisionNote:
+          cleaned ??
+          (paidAmount > 0
+            ? 'Approved - refund the payment from this order'
+            : null),
+      },
+    });
+    this.webPush.sendToOrder(req.orderId, {
+      title: 'Cancel request approved',
+      body:
+        paidAmount > 0
+          ? 'Your order is cancelled. The money is refunded to your account, usually in 5-7 working days.'
+          : 'Your order is cancelled. Nothing was charged.',
+      tag: `cancelreq-${req.orderId}`,
+    });
+    return {
+      request: approved,
+      cancelled,
+      refundRequired: paidAmount > 0,
+      refundNote:
+        paidAmount > 0
+          ? 'Open this order and use Refund. The app never refunds on its own.'
+          : null,
+    };
   }
 
   // The one path that takes an order off the floor, whoever asked for it:
@@ -3541,14 +3677,32 @@ export class OrdersService {
       taxMode,
     );
 
-    const priced = priceLine({
+    // Item-level discount (staff only): a percentage and/or a flat amount off
+    // this line. Guest-facing orders may never carry one, so a customer cannot
+    // discount their own bill.
+    const wantsLineDiscount =
+      (cartItem.discountPercent ?? 0) > 0 || (cartItem.discountAmount ?? 0) > 0;
+    if (wantsLineDiscount && !allowCustomPortion) {
+      throw new BadRequestException('Item discounts are staff-only');
+    }
+    const linePriced = priceLineWithDiscount({
       quantity: cartItem.quantity,
       unitPriceInclusive,
       taxRatePercent,
+      discountPercent: cartItem.discountPercent,
+      discountFlat: cartItem.discountAmount,
     });
+    const priced = {
+      lineTotal: linePriced.lineTotal,
+      taxAmount: linePriced.taxAmount,
+    };
 
     return {
       cartItem,
+      lineDiscount: {
+        percent: linePriced.discountPercent || null,
+        amount: linePriced.discountAmount || null,
+      },
       menuItem: {
         id: menuItem.id,
         name: menuItem.name + portionSuffix,
@@ -3557,8 +3711,9 @@ export class OrdersService {
         // EXCLUSIVE tax), otherwise the receipt shows a rate that cannot be
         // multiplied by the quantity to reach its own line total. Modifier
         // names are printed under the item, so they are not double-counted.
-        price: unitPriceInclusive,
+        price: linePriced.effectiveUnitPrice,
         taxRatePercent,
+        hsnCode: menuItem.hsnCode ?? null,
         // Active recipe version for this item's stock ingredient, looked up
         // once per order (batched); null when there is none.
         recipeVersion: menuItem.stockIngredientId
@@ -3860,6 +4015,25 @@ export class OrdersService {
       return tx.kot.findUniqueOrThrow({ where: { id: kotId } });
     });
 
+    // "Your food is ready" reaches the guest's own phone, once, when the last
+    // open ticket of their order turns ready.
+    if (target === 'READY') {
+      const open = await this.prisma.kot.count({
+        where: {
+          orderId: kot.order.id,
+          status: { notIn: ['READY', 'SERVED', 'CANCELLED', 'REJECTED'] },
+        },
+      });
+      if (open === 0) {
+        this.webPush.sendToOrder(kot.order.id, {
+          title: 'Your order is ready',
+          body: kot.order.orderNumber
+            ? `Order ${kot.order.orderNumber} is ready - enjoy your meal`
+            : 'Your order is ready',
+          tag: `ready-${kot.order.id}`,
+        });
+      }
+    }
     this.realtime.emitToBranch(branchId, 'kot.updated', updated);
     this.realtime.emitToBranch(branchId, 'order.updated', {
       id: kot.order.id,

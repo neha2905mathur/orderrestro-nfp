@@ -60,6 +60,7 @@ export function EditItemDialog({
   const [soldByWeight, setSoldByWeight] = useState(item.soldByWeight);
   const [weightPricePerKg, setWeightPricePerKg] = useState(item.weightPricePerKg ?? "");
   const [taxRatePercent, setTaxRatePercent] = useState(item.taxRatePercent);
+  const [hsnCode, setHsnCode] = useState(item.hsnCode ?? "");
   const [isVeg, setIsVeg] = useState(item.isVeg);
   const [optionDrafts, setOptionDrafts] = useState<GroupDraft[]>(() => draftsFromItem(item));
   const [savingOptions, setSavingOptions] = useState(false);
@@ -150,6 +151,7 @@ export function EditItemDialog({
           soldByWeight,
           weightPricePerKg: soldByWeight ? Number(weightPricePerKg) : null,
           taxRatePercent: Number(taxRatePercent),
+          hsnCode: hsnCode.trim(),
           isVeg,
           imageUrl,
         },
@@ -277,6 +279,17 @@ export function EditItemDialog({
                   className="rounded-xl"
                 />
               </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="edit-hsn">{t("HSN / SAC code (optional)")}</Label>
+              <Input
+                id="edit-hsn"
+                value={hsnCode}
+                onChange={(e) => setHsnCode(e.target.value)}
+                placeholder={t("Printed on the GST bill, e.g. 996331")}
+                className="rounded-xl"
+              />
             </div>
 
             <div className="flex flex-col gap-2">

@@ -6,6 +6,7 @@ import { Clock, PackageCheck, Trash2, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useMemo, useState } from "react";
+import { CancelRequestsCard } from "@/components/orders/cancel-requests-card";
 import { ScanOrderInput } from "@/components/orders/scan-order-input";
 import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
 import { ExportOrdersButton, ImportOrdersDialog } from "@/components/orders/orders-import-export";
@@ -145,6 +146,8 @@ function OrdersView() {
       </div>
 
       <ScanOrderInput branchId={branchId} />
+
+      <CancelRequestsCard branchId={branchId ?? ""} />
 
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (

@@ -24,6 +24,7 @@ export function AddSupplierDialog({ branchId }: { branchId: string | null }) {
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [creditDays, setCreditDays] = useState("");
   const createSupplier = useCreateSupplier(branchId);
 
   const onSubmit = (e: React.FormEvent) => {
@@ -35,6 +36,7 @@ export function AddSupplierDialog({ branchId }: { branchId: string | null }) {
         contactName: contactName || undefined,
         phone: phone || undefined,
         email: email || undefined,
+        creditDays: creditDays.trim() === "" ? null : Number(creditDays),
         isActive: true,
       },
       {
@@ -45,6 +47,7 @@ export function AddSupplierDialog({ branchId }: { branchId: string | null }) {
           setContactName("");
           setPhone("");
           setEmail("");
+          setCreditDays("");
         },
         onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Could not add supplier")),
       },
@@ -74,6 +77,21 @@ export function AddSupplierDialog({ branchId }: { branchId: string | null }) {
           <div className="flex flex-col gap-2">
             <Label htmlFor="s-email">{t("Email")}</Label>
             <Input id="s-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="s-credit">{t("Credit days (optional)")}</Label>
+            <Input
+              id="s-credit"
+              type="number"
+              min="0"
+              max="365"
+              value={creditDays}
+              onChange={(e) => setCreditDays(e.target.value)}
+              placeholder={t("Days to pay a bill, e.g. 30")}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t("Used only to show when a bill falls due on the ledger.")}
+            </p>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={createSupplier.isPending}>

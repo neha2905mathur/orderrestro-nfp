@@ -58,6 +58,48 @@ export function priceLine(input: PricedLineInput): PricedLine {
   return { lineTotal, taxAmount };
 }
 
+/**
+ * An item-level discount: a percentage off the line and/or a flat amount off
+ * it, both taken from the tax-INCLUSIVE line total (the same rule as the
+ * bill-level discount, so the two can never be taxed differently). The
+ * effective per-unit price comes back so the stored line always satisfies
+ * "unit price x quantity = line total", which is what every later recompute
+ * and every printed bill relies on.
+ */
+export function priceLineWithDiscount(
+  input: PricedLineInput & { discountPercent?: number; discountFlat?: number },
+): PricedLine & {
+  discountPercent: number;
+  discountAmount: number;
+  effectiveUnitPrice: number;
+} {
+  const pct = Math.min(100, Math.max(0, input.discountPercent ?? 0));
+  const flat = Math.max(0, input.discountFlat ?? 0);
+  const full = priceLine(input);
+  if (pct === 0 && flat === 0) {
+    return {
+      ...full,
+      discountPercent: 0,
+      discountAmount: 0,
+      effectiveUnitPrice: round2(input.unitPriceInclusive),
+    };
+  }
+  const afterPercent = round2(full.lineTotal * (1 - pct / 100));
+  const lineTotal = round2(Math.max(0, afterPercent - flat));
+  const effectiveUnitPrice =
+    input.quantity > 0 ? round2(lineTotal / input.quantity) : lineTotal;
+  const rate = input.taxRatePercent / 100;
+  const taxAmount =
+    rate > 0 ? round2(lineTotal - lineTotal / (1 + rate)) : 0;
+  return {
+    lineTotal,
+    taxAmount,
+    discountPercent: pct,
+    discountAmount: round2(full.lineTotal - lineTotal),
+    effectiveUnitPrice,
+  };
+}
+
 export interface OrderTotals {
   subtotal: number;
   taxAmount: number;
