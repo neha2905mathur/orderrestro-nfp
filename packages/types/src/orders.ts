@@ -153,6 +153,11 @@ export const publicCartItemSchema = cartItemSchema
     customLabel: true,
   })
   .extend({
+    // A guest picks Half or Full on the QR page and that choice must survive:
+    // without it the server priced every guest line as a full plate. The price
+    // itself still comes from the menu, never from the phone - CUSTOM (a
+    // staff-typed price) and the custom label stay staff-only.
+    portion: z.enum(["HALF", "FULL"]).optional(),
     menuItemId: z.string().min(1).max(64),
     quantity: z.number().int().positive().max(20),
     kitchenNote: z.string().trim().max(200).optional(),

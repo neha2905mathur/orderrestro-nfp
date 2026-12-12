@@ -486,7 +486,15 @@ export default function PublicMenuPage({
       </Button>
     );
 
-  const items = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, modifierIds: l.modifierIds, portion: l.portion }));
+  // Only an item that really has a half price carries a portion: the server
+  // rejects a portion on a one-price item, and the cart's default "FULL" would
+  // otherwise be sent for every dish.
+  const items = cart.map((l) => ({
+    menuItemId: l.menuItemId,
+    quantity: l.quantity,
+    modifierIds: l.modifierIds,
+    ...(l.hasHalf ? { portion: l.portion } : {}),
+  }));
   const orderRequest = { items, payment: payChoice, guestName, guestPhone };
   const placeOrder = useMutation({
     mutationFn: (body: typeof orderRequest) => {

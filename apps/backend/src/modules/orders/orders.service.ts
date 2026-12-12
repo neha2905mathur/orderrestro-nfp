@@ -3716,17 +3716,25 @@ export class OrdersService {
     ) {
       throw new BadRequestException(`${menuItem.name} is not sold by weight`);
     } else if (cartItem.portion === 'HALF' || cartItem.portion === 'FULL') {
-      if (menuItem.halfPrice == null) {
-        throw new BadRequestException(
-          `${menuItem.name} has no half/full portions`,
-        );
+      const hasHalf =
+        menuItem.halfPrice != null && Number(menuItem.halfPrice) > 0;
+      if (!hasHalf) {
+        // A one-price item has no portions. FULL is simply that one price (the
+        // guest page used to send it for every dish); HALF is a real mistake.
+        if (cartItem.portion === 'HALF') {
+          throw new BadRequestException(
+            `${menuItem.name} has no half/full portions`,
+          );
+        }
+      } else {
+        if (cartItem.portion === 'HALF')
+          portionBase = Number(menuItem.halfPrice);
+        // Staff may type their own price for Half/Full too.
+        if (allowCustomPortion && cartItem.customPrice != null) {
+          portionBase = cartItem.customPrice;
+        }
+        portionSuffix = cartItem.portion === 'HALF' ? ' (Half)' : ' (Full)';
       }
-      if (cartItem.portion === 'HALF') portionBase = Number(menuItem.halfPrice);
-      // Staff may type their own price for Half/Full too.
-      if (allowCustomPortion && cartItem.customPrice != null) {
-        portionBase = cartItem.customPrice;
-      }
-      portionSuffix = cartItem.portion === 'HALF' ? ' (Half)' : ' (Full)';
     } else if (cartItem.portion === 'CUSTOM') {
       if (!allowCustomPortion) {
         throw new BadRequestException('Custom portions are staff-only');
