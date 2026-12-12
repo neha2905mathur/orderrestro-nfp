@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Check, MessageCircle, Pencil, Phone, X } from "lucide-react";
+import { Check, MessageCircle, Pencil, Phone, Printer, X } from "lucide-react";
 import { useState } from "react";
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,7 @@ import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
 import { SplitBillDialog } from "@/components/orders/split-bill-dialog";
 import { openEntity } from "@/lib/entity-events";
+import { openReceiptPrint } from "@/lib/print";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useAcceptOrder, useOrder, useRejectOrder } from "@/hooks/use-orders";
@@ -50,6 +51,7 @@ export function OrderDetailDialog({
   const { data: me } = useCurrentUser();
   const canEditRole = hasPermission(me?.user, "orders.edit");
   const canAnswer = hasPermission(me?.user, "orders.accept");
+  const canPrintBill = hasPermission(me?.user, "bills.print");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -211,6 +213,18 @@ export function OrderDetailDialog({
               <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
                 {t("To correct this paid bill, issue a refund from the Dashboard. Bills with payment or refund history stay on record.")}
               </p>
+            )}
+            {/* One button for every order that can have a bill: it opens the
+                bill as it stands (a paid bill prints as its receipt, an open
+                one as a bill that says payment pending). Nothing is created,
+                charged or counted again - printing is read-only. */}
+            {canPrintBill && order.status !== "CANCELLED" && order.items.length > 0 && (
+              <Button
+                variant="outline"
+                onClick={() => branchId && openReceiptPrint(t, order.id, branchId, { locale: fmt.localeTag })}
+              >
+                <Printer className="mr-1.5 h-4 w-4" /> {t("Bill generate")}
+              </Button>
             )}
             {canDeleteFinished && order.payments.length === 0 && (order.status === "PAID" || order.status === "CANCELLED") && (
               <Button variant="outline" className="border-destructive/40 text-destructive" onClick={() => setDeleteOpen(true)}>
