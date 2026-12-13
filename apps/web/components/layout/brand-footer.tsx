@@ -17,6 +17,14 @@ export function BrandFooter({ collapsed = false }: { collapsed?: boolean }) {
         {t("Anshul Software")}
       </span>
       <a
+        href="https://ghartak-pay8.onrender.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-left text-[11px] font-semibold leading-tight text-sidebar-foreground/80 hover:text-sidebar-foreground hover:underline"
+      >
+        {t("GharTak — Chandausi ka apna food app")}
+      </a>
+      <a
         href="https://github.com/neha2905mathur/orderrestro-nfp"
         target="_blank"
         rel="noopener noreferrer"
