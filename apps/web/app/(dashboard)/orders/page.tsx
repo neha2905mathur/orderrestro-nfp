@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { type Translate, useI18n } from "@/lib/i18n/context";
-import { Clock, PackageCheck, Trash2, X } from "lucide-react";
+import { Clock, PackageCheck, Trash2, Wallet, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useMemo, useState } from "react";
@@ -30,7 +30,9 @@ import { useKdsTickets, useUpdateKotStatus } from "@/hooks/use-kds";
 import { openEntity } from "@/lib/entity-events";
 import { cn } from "@/lib/utils";
 
-const TABS: { key: OrderTab; label: string }[] = [
+type ViewTab = "open" | OrderTab;
+const TABS: { key: ViewTab; label: string }[] = [
+  { key: "open", label: "All open orders" },
   { key: "pending", label: "New (to accept)" },
   { key: "active", label: "In progress" },
   { key: "history", label: "History" },
@@ -70,9 +72,9 @@ function OrdersView() {
   // Deep links from the dashboard (?tab=history&filter=online) pick the
   // starting view; after that the chips and tabs drive it as before.
   const params = useSearchParams();
-  const [tab, setTab] = useState<OrderTab>(() => {
+  const [tab, setTab] = useState<ViewTab>(() => {
     const t = params.get("tab");
-    return TABS.some((x) => x.key === t) ? (t as OrderTab) : "pending";
+    return TABS.some((x) => x.key === t) ? (t as ViewTab) : "open";
   });
   const [filterKey, setFilterKey] = useState(() => {
     const f = params.get("filter");
@@ -81,7 +83,18 @@ function OrdersView() {
   const filter = FILTERS.find((f) => f.key === filterKey) ?? FILTERS[0];
   // History: any day or range (not just the last week) plus bill / guest search.
   const [hist, setHist] = useState({ from: "", to: "", q: "" });
-  const { data: orders, isLoading } = useManagedOrders(branchId, tab, filter.channel, filter.type, hist);
+  const { data: listedOrders, isLoading: loadingList, isError: listError, refetch: refetchList } =
+    useManagedOrders(branchId, tab === "open" ? "active" : tab, filter.channel, filter.type, hist);
+  const { data: incomingOrders, isLoading: loadingIncoming, isError: incomingError, refetch: refetchIncoming } =
+    useManagedOrders(tab === "open" ? branchId : null, "pending", filter.channel, filter.type);
+  const [paymentFilter, setPaymentFilter] = useState<"all" | "paid" | "unpaid">("all");
+  const isLoading = loadingList || (tab === "open" && loadingIncoming);
+  const combined = new Map((tab === "open" ? incomingOrders ?? [] : []).map((o) => [o.id, o]));
+  for (const order of listedOrders ?? []) combined.set(order.id, order);
+  const orders = [...combined.values()]
+    .filter((o) => paymentFilter === "all" || (paymentFilter === "paid"
+      ? o.status === "PAID" : o.status === "OPEN" || o.status === "BILLED"))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const { data: pendingOrders } = useManagedOrders(branchId, "pending");
   const pendingCount = pendingOrders?.length ?? 0;
 
@@ -119,6 +132,7 @@ function OrdersView() {
   const canDelete =
     hasPermission(me?.user, "orders.delete") &&
     ["OWNER", "ADMINISTRATOR"].includes(me?.user.roleName ?? "");
+  const canRecordPayment = hasPermission(me?.user, "bills.print");
   const selectable = canDelete && tab === "history";
   const finished = (orders ?? []).filter((o) => o.status === "PAID" || o.status === "CANCELLED");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -141,7 +155,7 @@ function OrdersView() {
       <div>
         <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{translate("Orders")}</h1>
         <p className="text-sm text-muted-foreground">
-          {translate("Accept new online orders and manage everything in progress")}
+          {translate("Manage open orders, record payments, and find past bills.")}
         </p>
       </div>
 
@@ -153,8 +167,9 @@ function OrdersView() {
         {TABS.map((t) => (
           <button key={t.key} type="button" onClick={() => {
               setTab(t.key);
+              setPaymentFilter("all");
               setSelected(new Set());
-            }} className={chip(tab === t.key)}>
+            }} aria-pressed={tab === t.key} className={chip(tab === t.key)}>
             {translate(t.label)}
             {t.key === "pending" && pendingCount > 0 && (
               <span className="ml-2 rounded-full bg-destructive px-1.5 text-xs text-destructive-foreground">
@@ -177,6 +192,25 @@ function OrdersView() {
           </button>
         ))}
       </div>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label={translate("Payment status")}>
+        {([ ["all", "Any payment status"], ["paid", "Paid"], ["unpaid", "Unpaid"] ] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={paymentFilter === key}
+            onClick={() => { setPaymentFilter(key); setSelected(new Set()); }}
+            className={cn(chip(paymentFilter === key), "py-1 text-xs")}>
+            {translate(label)}
+          </button>
+        ))}
+      </div>
+      {(listError || (tab === "open" && incomingError)) && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{translate("Some orders could not be loaded.")}</span>
+          <Button variant="outline" size="sm" onClick={() => {
+            void refetchList();
+            if (tab === "open") void refetchIncoming();
+          }}>{translate("Retry")}</Button>
+        </div>
+      )}
 
       {tab === "history" && (
         <div className="flex flex-wrap items-center gap-2">
@@ -255,6 +289,10 @@ function OrdersView() {
               selectable={selectable && (o.status === "PAID" || o.status === "CANCELLED")}
               selected={selected.has(o.id)}
               onToggle={() => toggle(o.id)}
+              onRecordPayment={canRecordPayment && o.status === "OPEN" &&
+                o.acceptance !== "PENDING" && o.acceptance !== "REJECTED" &&
+                o.payIntent !== "ONLINE" && !o.heldForPayment && o.items.length > 0
+                ? () => openEntity("Order", o.id) : undefined}
             />
           ))
         ) : (
@@ -322,11 +360,13 @@ function OrderRow({
   selectable,
   selected,
   onToggle,
+  onRecordPayment,
 }: {
   order: ManagedOrder;
   selectable: boolean;
   selected: boolean;
   onToggle: () => void;
+  onRecordPayment?: () => void;
 }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
@@ -370,6 +410,10 @@ function OrderRow({
           <span className="text-sm text-foreground">{displayName}</span>
           <ChannelBadge channel={order.channel} />
           <TypeBadge type={order.type} />
+          {order.status === "PAID" && <Badge variant="secondary">{t("Paid")}</Badge>}
+          {(order.status === "OPEN" || order.status === "BILLED") && (
+            <Badge variant="outline">{t("Unpaid")}</Badge>
+          )}
           {order.acceptance === "PENDING" && (
             <Badge className="font-normal">{t("Needs action")}</Badge>
           )}
@@ -396,6 +440,11 @@ function OrderRow({
       </div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
+        {onRecordPayment && (
+          <Button size="xs" onClick={onRecordPayment}>
+            <Wallet className="h-3 w-3" aria-hidden /> {t("Record payment")}
+          </Button>
+        )}
         {order.status === "OPEN" && order.heldForPayment && (
           <Button
             size="xs"

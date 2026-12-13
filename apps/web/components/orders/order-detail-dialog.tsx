@@ -4,6 +4,9 @@ import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { Check, MessageCircle, Pencil, Phone, Printer, X } from "lucide-react";
 import { useState } from "react";
+import { uuid } from "@/lib/uuid";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -20,7 +23,7 @@ import { openEntity } from "@/lib/entity-events";
 import { openReceiptPrint } from "@/lib/print";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
-import { useAcceptOrder, useOrder, useRejectOrder } from "@/hooks/use-orders";
+import { useAcceptOrder, useBillPreview, useCheckoutOrder, useOrder, useRejectOrder } from "@/hooks/use-orders";
 import { cn } from "@/lib/utils";
 
 const CANCEL_SOURCE_LABEL = {
@@ -57,12 +60,20 @@ export function OrderDetailDialog({
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [paymentOrderId, setPaymentOrderId] = useState<string | null>(null);
   // Same rule as the Orders page: permission AND an admin role; the server re-checks the password.
   const canDeleteFinished =
     hasPermission(me?.user, "orders.delete") && ["OWNER", "ADMINISTRATOR"].includes(me?.user.roleName ?? "");
   const customerName = order?.guestName ?? order?.customer?.name ?? t("Walk-in guest");
   const pending = order?.status === "OPEN" && order?.acceptance === "PENDING";
   const canCancel = order?.status === "OPEN" && !pending;
+  const canRecordPayment = canPrintBill && order?.status === "OPEN" && !pending &&
+    order.acceptance !== "REJECTED" && order.payIntent !== "ONLINE" && !order.heldForPayment &&
+    order.items.length > 0;
+  const close = (nextOpen: boolean) => {
+    if (!nextOpen) setPaymentOrderId(null);
+    onOpenChange(nextOpen);
+  };
   const run = (fn: () => Promise<unknown>, done: string) =>
     fn().then(
       () => {
@@ -79,7 +90,7 @@ export function OrderDetailDialog({
     : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -214,6 +225,22 @@ export function OrderDetailDialog({
                 {t("To correct this paid bill, issue a refund from the Dashboard. Bills with payment or refund history stay on record.")}
               </p>
             )}
+            {canRecordPayment && branchId && order.id === paymentOrderId ? (
+              <RecordPaymentForm key={order.id} branchId={branchId} orderId={order.id}
+                onCancel={() => setPaymentOrderId(null)}
+                onRecorded={(fullyPaid) => {
+                  if (fullyPaid) {
+                    toast.success(t("Payment recorded"));
+                    close(false);
+                  } else {
+                    toast.success(t("Part payment recorded. The unpaid balance stays open."));
+                  }
+                }} />
+            ) : canRecordPayment && (
+              <Button className="h-11" onClick={() => setPaymentOrderId(order.id)}>
+                {t("Record payment")}
+              </Button>
+            )}
             {/* One button for every order that can have a bill: it opens the
                 bill as it stands (a paid bill prints as its receipt, an open
                 one as a bill that says payment pending). Nothing is created,
@@ -305,5 +332,66 @@ export function OrderDetailDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function RecordPaymentForm({ branchId, orderId, onCancel, onRecorded }: {
+  branchId: string;
+  orderId: string;
+  onCancel: () => void;
+  onRecorded: (fullyPaid: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const fmt = useStaffFormat();
+  const [method, setMethod] = useState<"CASH" | "UPI" | "CARD">("CASH");
+  const [amountText, setAmountText] = useState<string | null>(null);
+  const [requestId, setRequestId] = useState(uuid);
+  const quote = useBillPreview(branchId, orderId, {});
+  const checkout = useCheckoutOrder(branchId);
+  const balance = quote.data?.balanceDue;
+  const entered = amountText ?? (balance == null ? "" : balance.toFixed(2));
+  const amount = /^\d+(\.\d{0,2})?$/.test(entered.trim()) ? Number(entered) : 0;
+  const ready = quote.data?.status === "OPEN" && balance != null &&
+    !quote.isError && !quote.isFetching && amount > 0 && amount <= balance;
+  const change = () => { setRequestId(uuid()); checkout.reset(); };
+
+  return (
+    <section aria-label={t("Record payment")} className="flex flex-col gap-2 rounded-lg border border-primary/30 p-3">
+      <p className="font-semibold">{t("Record payment")}</p>
+      <p className="text-muted-foreground">{t("Record only money you already received. This does not charge the customer.")}</p>
+      {balance != null && <p className="font-medium">{t("Balance due")}: {fmt.currency(balance)}</p>}
+      {quote.isLoading && <p role="status">{t("Loading bill")}</p>}
+      {quote.isError && <p role="alert">{quote.error.message}</p>}
+      {checkout.isError && <p role="alert" className="text-destructive">{checkout.error.message}</p>}
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label={t("Payment method")}>
+        {([ ["CASH", "Cash"], ["UPI", "UPI"], ["CARD", "Card"] ] as const).map(([value, label]) => (
+          <Button key={value} variant={method === value ? "default" : "outline"}
+            aria-pressed={method === value} disabled={checkout.isPending}
+            onClick={() => { if (method !== value) { setMethod(value); change(); } }}>
+            {t(label)}
+          </Button>
+        ))}
+      </div>
+      <Label htmlFor={`record-amount-${orderId}`}>{t("Amount received")}</Label>
+      <Input id={`record-amount-${orderId}`} inputMode="decimal" value={entered}
+        disabled={checkout.isPending || balance == null}
+        onChange={(event) => { setAmountText(event.target.value); change(); }} />
+      {balance != null && !quote.isFetching && amount > balance && (
+        <p role="alert">{t("Enter an amount no greater than the balance due.")}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button className="flex-1" disabled={!ready || checkout.isPending} onClick={() => {
+          if (!ready || balance == null) return;
+          checkout.mutate({ orderId, dto: {
+            requestId, payments: [{ method, amount }], allowPartial: amount < balance,
+          } }, { onSuccess: (result) => {
+            setAmountText(null);
+            setRequestId(uuid());
+            onRecorded(result.settlement.fullyPaid);
+          } });
+        }}>{t("Confirm payment received")}</Button>
+        <Button variant="outline" disabled={checkout.isPending} onClick={onCancel}>{t("Back")}</Button>
+      </div>
+    </section>
   );
 }
