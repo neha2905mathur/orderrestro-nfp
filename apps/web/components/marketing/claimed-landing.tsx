@@ -25,6 +25,14 @@ export function ClaimedLanding() {
           View documentation
         </Button>
       </div>
+      <a
+        href="https://ghartak-pay8.onrender.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-10 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+      >
+        GharTak — Chandausi ka apna food app
+      </a>
     </div>
   );
 }
