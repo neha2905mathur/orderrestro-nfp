@@ -1,6 +1,7 @@
 import { AllergensService } from '../modules/allergens/allergens.service';
 import { projectMenuAllergens } from '../modules/allergens/allergen-projection';
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -32,6 +33,21 @@ const OWN_ORDER_INCLUDE = {
 } satisfies Prisma.OrderInclude;
 
 type OwnOrder = Prisma.OrderGetPayload<{ include: typeof OWN_ORDER_INCLUDE }>;
+
+const BRANCH_ORDER_STATUSES = ['OPEN', 'BILLED', 'PAID', 'CANCELLED'] as const;
+
+// What a partner operations screen may see of a location's orders. Deliberately
+// excludes the customer relation, guestName/guestPhone and every delivery
+// address field, so this read needs no personal-data scope.
+const BRANCH_ORDER_INCLUDE = {
+  items: { include: { modifiers: true }, orderBy: { id: 'asc' } },
+  payments: { select: { amount: true } },
+  table: { select: { name: true, number: true } },
+} satisfies Prisma.OrderInclude;
+
+type BranchOrder = Prisma.OrderGetPayload<{
+  include: typeof BRANCH_ORDER_INCLUDE;
+}>;
 
 export interface IntegrationKeyContext {
   id: string;
@@ -556,6 +572,96 @@ export class IntegrationsService {
                 : null,
           }
         : {}),
+    };
+  }
+
+  /**
+   * Read-only list of a location's orders for a partner operations screen
+   * (for example a delivery app's admin board that shows this restaurant's
+   * dine-in and counter orders next to its own). Unlike getOrder this is not
+   * limited to orders the key itself placed — that is what the
+   * orders:read_branch scope grants — but it leaves out every piece of
+   * customer personal data, so it needs no orders:read_customer grant.
+   */
+  async listBranchOrders(
+    ctx: IntegrationKeyContext,
+    branchId: string,
+    query: { status?: string; limit?: string; since?: string },
+  ) {
+    await this.assertBranch(ctx, branchId);
+
+    const status = query.status?.trim().toUpperCase();
+    if (
+      status &&
+      !(BRANCH_ORDER_STATUSES as readonly string[]).includes(status)
+    ) {
+      throw new BadRequestException(
+        `status must be one of ${BRANCH_ORDER_STATUSES.join(', ')}`,
+      );
+    }
+
+    const rawLimit = query.limit?.trim();
+    const limit = rawLimit ? Number(rawLimit) : 20;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new BadRequestException(
+        'limit must be a whole number from 1 to 50',
+      );
+    }
+
+    let since: Date | undefined;
+    if (query.since) {
+      const parsed = new Date(query.since);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new BadRequestException('since must be an ISO 8601 date-time');
+      }
+      since = parsed;
+    }
+
+    const orders = await this.prisma.order.findMany({
+      where: {
+        branchId,
+        ...(status ? { status: status as BranchOrder['status'] } : {}),
+        ...(since ? { createdAt: { gte: since } } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: BRANCH_ORDER_INCLUDE,
+    });
+
+    return {
+      branchId,
+      count: orders.length,
+      orders: orders.map((order) => this.presentBranchOrder(order)),
+    };
+  }
+
+  private presentBranchOrder(order: BranchOrder) {
+    const num = (v: Prisma.Decimal | null) => (v ? Number(v) : 0);
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      type: order.type,
+      channel: order.channel,
+      status: order.status,
+      acceptance: order.acceptance,
+      table: order.table ? (order.table.name ?? order.table.number) : null,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      scheduledFor: order.scheduledFor,
+      items: order.items.map((item) => ({
+        name: item.nameSnapshot,
+        quantity: item.quantity,
+        lineTotal: Number(item.lineTotal),
+        modifiers: item.modifiers.map((m) => m.nameSnapshot),
+      })),
+      totals: {
+        subtotal: num(order.subtotal),
+        tax: num(order.taxAmount),
+        discount: num(order.discountAmount) + num(order.loyaltyDiscountAmount),
+        deliveryFee: num(order.deliveryFee),
+        total: num(order.totalAmount),
+        paid: order.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      },
     };
   }
 

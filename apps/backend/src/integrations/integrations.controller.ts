@@ -78,6 +78,43 @@ export class IntegrationsController {
   }
 
   @ApiOperation({
+    summary: "A location's recent orders, for a partner operations screen",
+    description:
+      "Read-only list of the location's orders from every channel (table QR, counter, website), newest first: order number, type, table, items, totals and status. Never includes the customer's name, phone, email or address.",
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['OPEN', 'BILLED', 'PAID', 'CANCELLED'],
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Default 20, maximum 50',
+  })
+  @ApiQuery({
+    name: 'since',
+    required: false,
+    description: 'ISO 8601 date-time; only orders created at or after it',
+  })
+  @RequireScope('orders:read_branch')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('locations/:branchId/orders')
+  listBranchOrders(
+    @CurrentIntegrationKey() key: IntegrationKeyContext,
+    @Param('branchId') branchId: string,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('since') since?: string,
+  ) {
+    return this.integrations.listBranchOrders(key, branchId, {
+      status,
+      limit,
+      since,
+    });
+  }
+
+  @ApiOperation({
     summary: 'Place a takeaway or delivery order',
     description:
       'Prices, tax and the delivery fee are calculated by the server; any amounts sent are ignored. Send an Idempotency-Key so a retry returns the original order instead of creating a second one.',

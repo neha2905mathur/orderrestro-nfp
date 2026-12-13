@@ -293,6 +293,49 @@ Orders accept three more optional fields: `referralCode`, `sharedItemId` and
 `redeemPoints`; the order response then includes `rewards.referral` and
 `rewards.redeem`. Points are only redeemed up to the balance and the bill's value.
 
+### `GET /locations/:branchId/orders`
+
+Scope: **`orders:read_branch`**. A read-only list of the location's orders from
+every channel — table QR, counter, website — newest first, for a partner
+operations screen that shows this restaurant's orders next to its own. It never
+returns the customer's name, phone, email or address.
+
+Optional query: `status` (`OPEN`, `BILLED`, `PAID`, `CANCELLED`), `limit`
+(default 20, maximum 50), `since` (ISO 8601; only orders created at or after
+it).
+
+```bash
+curl -H "Authorization: Bearer ordr_ext_..." \
+  "https://your-domain/api/v1/integrations/locations/<branchId>/orders?limit=20"
+```
+
+```json
+{
+  "branchId": "...",
+  "count": 1,
+  "orders": [
+    {
+      "id": "...", "orderNumber": "20261213-0001", "type": "DINE_IN",
+      "channel": "ONLINE", "status": "OPEN", "acceptance": "PENDING",
+      "table": "T3", "createdAt": "2026-12-13T12:05:00.000Z",
+      "updatedAt": "2026-12-13T12:05:00.000Z", "scheduledFor": null,
+      "items": [
+        { "name": "Cheese Momos", "quantity": 2, "lineTotal": 160, "modifiers": [] }
+      ],
+      "totals": {
+        "subtotal": 160, "tax": 8, "discount": 0, "deliveryFee": 0,
+        "total": 160, "paid": 0
+      }
+    }
+  ]
+}
+```
+
+`status` and `acceptance` are the same values the app shows: `OPEN` until the
+order is settled, and `acceptance` `PENDING` while an online order waits for
+staff to accept it. A key with only `orders:read` keeps its old behaviour and
+sees only the orders it placed itself.
+
 ### `GET /locations/:branchId/orders/:orderId`
 
 Scope: `orders:read`. Same shape as above, for polling an order's progress.

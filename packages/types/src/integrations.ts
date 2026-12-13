@@ -22,6 +22,12 @@ export const INTEGRATION_SCOPES = [
       "Also read the customer's name, mobile number, email and delivery address on orders this key placed. Grant only to a backend that needs it to fulfil orders.",
   },
   {
+    key: "orders:read_branch",
+    label: "View a location's orders",
+    description:
+      "Read a location's recent orders from every channel (table QR, counter, website) with items, totals and status, for a partner operations screen. Never includes customer name, phone, email or address.",
+  },
+  {
     key: "reservations:write",
     label: "Book tables",
     description: "Create a new table reservation for a location.",
