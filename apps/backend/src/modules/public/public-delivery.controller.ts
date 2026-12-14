@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Query, Body, UsePipes } from '@nestjs/common';
+import { Controller, Get, Param, Post, Query, Body, UsePipes } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { publicDeliveryOrderSchema, type PublicDeliveryOrderDto } from '@nodedr-restaurant/types';
@@ -24,6 +24,14 @@ export class PublicDeliveryController {
   @Get('quote')
   quote(@Query('pincode') pincode: string) {
     return this.delivery.quote(pincode ?? '');
+  }
+
+  // The guest's own order state (accepted / waiting / declined). Readable only
+  // with the unguessable key their page made for that order.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Get('order/:id')
+  orderStatus(@Param('id') id: string, @Query('key') key: string) {
+    return this.delivery.orderStatus(id, key ?? '');
   }
 
   // Tighter than the app-wide default (300/min): unauthenticated and it

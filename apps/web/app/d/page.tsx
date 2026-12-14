@@ -62,7 +62,13 @@ interface Quote {
 }
 
 interface PlacedOrder {
+  id: string;
   orderNumber: string;
+  // A storefront order always needs the shop's yes, so the confirmation screen
+  // shows the real state instead of promising a delivery up front.
+  acceptance: "NOT_REQUIRED" | "PENDING" | "ACCEPTED" | "REJECTED";
+  status: string;
+  reason: string | null;
   currency: string;
   subtotal: string;
   deliveryFee: string;
@@ -95,6 +101,9 @@ export default function DeliveryMenuPage() {
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
+  // The key this basket was submitted with: it is what lets the page read the
+  // order's own state back without any account.
+  const [placedKey, setPlacedKey] = useState<string | null>(null);
   // One key per basket, kept across retries: a double tap or a dropped
   // connection must never send the kitchen a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -209,11 +218,13 @@ export default function DeliveryMenuPage() {
       attempt.current = { sig, key: uuid() };
     }
     try {
+      const key = attempt.current.key;
       const order = await api.post<PlacedOrder>("/public/delivery/order", {
         ...body,
-        idempotencyKey: attempt.current.key,
+        idempotencyKey: key,
       });
       attempt.current = null;
+      setPlacedKey(key);
       setPlaced(order);
       setCart([]);
     } catch (e) {
@@ -248,17 +259,72 @@ export default function DeliveryMenuPage() {
     );
   }
 
+  // Live state of the order just placed: the shop has to accept it, so this
+  // page reports the shop's real decision instead of promising a delivery that
+  // may be declined (or never seen because the shop had closed).
+  const { data: liveOrder } = useQuery({
+    queryKey: ["public-delivery-order", placed?.id, placedKey],
+    queryFn: () =>
+      api.get<{
+        orderNumber: string;
+        acceptance: PlacedOrder["acceptance"];
+        status: string;
+        reason: string | null;
+        totalAmount: string;
+        etaMinutes: number | null;
+      }>(`/public/delivery/order/${placed!.id}?key=${encodeURIComponent(placedKey!)}`),
+    enabled: !!placed && !!placedKey && placed.acceptance === "PENDING",
+    refetchInterval: 5000,
+    retry: false,
+  });
+  const acceptance = liveOrder?.acceptance ?? placed?.acceptance;
+  const orderStatus = liveOrder?.status ?? placed?.status;
+  const declinedReason = liveOrder?.reason ?? placed?.reason ?? null;
+  const isDeclined = acceptance === "REJECTED" || orderStatus === "CANCELLED";
+  const isAccepted = acceptance === "ACCEPTED";
+
   if (placed) {
     return (
       <main className={`mx-auto w-full max-w-2xl px-4 py-10 ${GREEN_ACCENT}`}>
-        <div className="rounded-2xl border border-border p-6 text-center">
-          <p className="text-sm font-medium text-primary">Order placed</p>
-          <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {placed.etaMinutes
-              ? `Aaya ja raha hai, takreeban ${placed.etaMinutes} minute`
-              : "Shop order confirm karke bhejegi"}
-          </p>
+        <div
+          className={`rounded-2xl border p-6 text-center ${
+            isDeclined ? "border-destructive/40" : "border-border"
+          }`}
+        >
+          {isDeclined ? (
+            <>
+              <p className="text-sm font-semibold text-destructive">Order accept nahi hua</p>
+              <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
+              <p className="mt-3 text-sm text-foreground">
+                Dukaan ne ye order accept nahi kiya
+                {declinedReason ? ` — ${declinedReason}` : ""}.
+              </p>
+              <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-sm">
+                Koi paisa nahi kata — cash on delivery thi, aur rider nahi nikla.
+              </p>
+            </>
+          ) : isAccepted ? (
+            <>
+              <p className="text-sm font-medium text-primary">Order confirm ho gaya</p>
+              <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {liveOrder?.etaMinutes ?? placed.etaMinutes
+                  ? `Aaya ja raha hai, takreeban ${liveOrder?.etaMinutes ?? placed.etaMinutes} minute`
+                  : "Dukaan ne accept kar liya hai"}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+                Dukaan ko bhej diya — accept hone ka intezaar
+              </p>
+              <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Dukaan jab accept karegi to yahin dikh jayega. Tab tak naya order na karein.
+              </p>
+            </>
+          )}
+
           <div className="mt-5 space-y-1 text-left text-sm">
             {placed.items.map((line, i) => (
               <div key={i} className="flex justify-between">
@@ -274,14 +340,24 @@ export default function DeliveryMenuPage() {
             </div>
             <div className="flex justify-between font-semibold">
               <span>Total</span>
-              <span>{formatPrice(placed.totalAmount)}</span>
+              <span>{formatPrice(liveOrder?.totalAmount ?? placed.totalAmount)}</span>
             </div>
           </div>
-          <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
-            Cash on delivery — rider ko {formatPrice(placed.totalAmount)} dena hai.
-          </p>
-          <Button className="mt-5 h-11 w-full" onClick={() => setPlaced(null)}>
-            Aur order karein
+
+          {!isDeclined && (
+            <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
+              Cash on delivery — rider ko {formatPrice(liveOrder?.totalAmount ?? placed.totalAmount)} dena hai.
+            </p>
+          )}
+
+          <Button
+            className="mt-5 h-11 w-full"
+            onClick={() => {
+              setPlaced(null);
+              setPlacedKey(null);
+            }}
+          >
+            {isDeclined ? "Menu par wapas" : "Aur order karein"}
           </Button>
         </div>
       </main>

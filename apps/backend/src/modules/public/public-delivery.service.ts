@@ -205,10 +205,60 @@ export class PublicDeliveryService {
   }
 
   // Only what the confirmation screen needs: no ids, no staff, no payments.
+  /**
+   * The guest's own order, readable with the unguessable key their page made.
+   * Used by the /d confirmation screen to show the shop's real decision
+   * (accepted / still waiting / declined) instead of promising a delivery
+   * that may never come. Exposes nothing but the order's own state.
+   */
+  async orderStatus(orderId: string, key: string) {
+    const branch = await this.resolveBranch();
+    if (!orderId || !key || key.length < 8) {
+      throw new NotFoundException('Order not found');
+    }
+    const order = await this.prisma.order.findFirst({
+      where: {
+        id: orderId,
+        branchId: branch.id,
+        clientRequestId: key,
+      },
+      select: {
+        orderNumber: true,
+        acceptance: true,
+        status: true,
+        cancelReason: true,
+        totalAmount: true,
+        deliveryFee: true,
+        deliveryEtaAt: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    return {
+      orderNumber: order.orderNumber,
+      acceptance: order.acceptance,
+      status: order.status,
+      // Why the shop said no ("Closing soon", "Out of stock", …), if it did.
+      reason: order.cancelReason ?? null,
+      totalAmount: round2(
+        Number(order.totalAmount) + Number(order.deliveryFee ?? 0),
+      ).toFixed(2),
+      etaMinutes: order.deliveryEtaAt
+        ? Math.max(
+            1,
+            Math.round((order.deliveryEtaAt.getTime() - Date.now()) / 60_000),
+          )
+        : null,
+    };
+  }
+
   private present(
     order: {
+      id: string;
       orderNumber: string;
       createdAt: Date;
+      acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' | 'REJECTED';
+      status: string;
+      cancelReason: string | null;
       subtotal: Prisma.Decimal;
       taxAmount: Prisma.Decimal;
       deliveryFee: Prisma.Decimal | null;
@@ -223,8 +273,14 @@ export class PublicDeliveryService {
     currency: string,
   ) {
     return {
+      id: order.id,
       orderNumber: order.orderNumber,
       createdAt: order.createdAt,
+      // A storefront order always needs a human yes, so the page shows
+      // "waiting" first and only claims success once it is ACCEPTED.
+      acceptance: order.acceptance,
+      status: order.status,
+      reason: order.cancelReason ?? null,
       currency,
       items: order.items.map((i) => ({
         name: i.nameSnapshot,
