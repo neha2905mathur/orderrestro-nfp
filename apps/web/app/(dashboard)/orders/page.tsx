@@ -2,11 +2,12 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { type Translate, useI18n } from "@/lib/i18n/context";
-import { Clock, PackageCheck, Trash2, Wallet, X } from "lucide-react";
+import { BellRing, BellOff, Clock, PackageCheck, Trash2, Wallet, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { CancelRequestsCard } from "@/components/orders/cancel-requests-card";
+import { OrdersAlertsBanner } from "@/components/orders/alerts-banner";
 import { ScanOrderInput } from "@/components/orders/scan-order-input";
 import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
 import { ExportOrdersButton, ImportOrdersDialog } from "@/components/orders/orders-import-export";
@@ -27,6 +28,8 @@ import {
   type OrderTab,
 } from "@/hooks/use-orders";
 import { useKdsTickets, useUpdateKotStatus } from "@/hooks/use-kds";
+import { ordersVoiceSave, ordersVoiceSaved, useOrdersVoice } from "@/hooks/use-orders-voice";
+import { installAudioUnlock } from "@/lib/audio-unlock";
 import { openEntity } from "@/lib/entity-events";
 import { cn } from "@/lib/utils";
 
@@ -98,6 +101,21 @@ function OrdersView() {
   const { data: pendingOrders } = useManagedOrders(branchId, "pending");
   const pendingCount = pendingOrders?.length ?? 0;
 
+  // Kitchen voice: reads each new pending order aloud on this device. On by
+  // default and remembered, because the owner wants alerts that never switch
+  // themselves off; the chip below is the only way to silence it.
+  const [voiceOn, setVoiceOn] = useState(false);
+  useEffect(() => setVoiceOn(ordersVoiceSaved()), []);
+  // Browsers only allow sound after the first touch: unlock on the first tap so
+  // the very first new order of the day is already read out loud.
+  useEffect(() => installAudioUnlock(), []);
+  useOrdersVoice(pendingOrders, voiceOn);
+  const toggleVoice = () =>
+    setVoiceOn((on) => {
+      ordersVoiceSave(!on);
+      return !on;
+    });
+
   // Kitchen handover: tickets the kitchen marked Ready, grouped per order.
   // An order lands here only when every active ticket for it is Ready, and
   // leaves when the front desk marks it delivered (the tickets' Served step).
@@ -161,6 +179,8 @@ function OrdersView() {
 
       <ScanOrderInput branchId={branchId} />
 
+      <OrdersAlertsBanner />
+
       <CancelRequestsCard branchId={branchId ?? ""} />
 
       <div className="flex flex-wrap gap-2">
@@ -178,6 +198,16 @@ function OrdersView() {
             )}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={toggleVoice}
+          className={chip(voiceOn)}
+          aria-pressed={voiceOn}
+          title={translate("Read every new order out loud on this device")}
+        >
+          {voiceOn ? <BellRing className="mr-1.5 h-3.5 w-3.5" aria-hidden /> : <BellOff className="mr-1.5 h-3.5 w-3.5" aria-hidden />}
+          {voiceOn ? translate("Voice on") : translate("Voice off")}
+        </button>
       </div>
 
       <div className="flex flex-wrap gap-2">

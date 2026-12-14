@@ -7,6 +7,7 @@ import { useCurrentUser } from "@/hooks/use-auth";
 import { BranchProvider, useBranch } from "@/hooks/use-branch";
 import { useRealtime } from "@/hooks/use-realtime";
 import { NativeBridge } from "@/components/native/native-bridge";
+import { PushKeeper } from "@/components/layout/push-keeper";
 import { BtPrinterDialog } from "@/components/native/bt-printer-dialog";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { canOpen, firstAllowedHref } from "@/lib/route-access";
@@ -27,7 +28,10 @@ import { useQueryClient } from "@tanstack/react-query";
 function RealtimeBridge() {
   const { branchId } = useBranch();
   useRealtime(branchId);
-  return null;
+  // Keeps this device subscribed to background order alerts on every page of
+  // the dashboard, so a reload, a fresh login or a browser restart never
+  // leaves notifications quietly off.
+  return <PushKeeper />;
 }
 
 export default function DashboardGroupLayout({ children }: { children: React.ReactNode }) {

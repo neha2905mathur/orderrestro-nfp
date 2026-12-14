@@ -640,9 +640,7 @@ export class OrdersService {
         await this.notifications.notifyByPermission(branchId, 'kds.manage', {
           type: 'order.new',
           title: channel === 'ONLINE' ? 'New online order' : 'New order',
-          body: full.table
-            ? `Order ${full.orderNumber} — Table ${full.table.number}`
-            : `Order ${full.orderNumber} (${full.type})`,
+          body: `${full.table ? `Order ${full.orderNumber} — Table ${full.table.number}` : `Order ${full.orderNumber} (${full.type})`} · ${moneyFormatter(currency).format(Number(full.totalAmount))}`,
           entity: 'Order',
           entityId: full.id,
         });

@@ -18,6 +18,18 @@ export function EntityDialogHost() {
 
   useEffect(() => onOpenEntity((kind, id) => setTarget({ kind, id })), []);
 
+  // A tapped background notification opens /orders?open=<id>: show that bill
+  // straight away instead of making the owner hunt for it in the list. The URL
+  // is read from window so this component needs no Suspense boundary.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (!id) return;
+    setTarget({ kind: "Order", id });
+    const url = new URL(window.location.href);
+    url.searchParams.delete("open");
+    window.history.replaceState({}, "", url.toString());
+  }, []);
+
   const close = (open: boolean) => {
     if (!open) setTarget(null);
   };

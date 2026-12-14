@@ -60,7 +60,10 @@ export class NotificationsService {
 
   /** Where the mobile app opens when a notification is tapped. */
   private pathFor(p: NotifyPayload) {
-    if (p.type.startsWith('order.')) return '/orders';
+    // An order alert opens that bill, not just the list: a background push is
+    // usually tapped when the owner is away from the screen.
+    if (p.type.startsWith('order.'))
+      return p.entityId ? `/orders?open=${p.entityId}` : '/orders';
     if (p.type.startsWith('reservation')) return '/reservations';
     if (p.type.startsWith('stock.')) return '/inventory';
     return '/dashboard';
