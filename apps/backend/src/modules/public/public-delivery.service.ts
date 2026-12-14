@@ -8,6 +8,7 @@ import { resolveTaxLabel, type PublicDeliveryOrderDto } from '@nodedr-restaurant
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
+import { round2 } from '../orders/pricing';
 import { DeliveryService } from '../delivery/delivery.service';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
@@ -233,7 +234,12 @@ export class PublicDeliveryService {
       subtotal: order.subtotal.toString(),
       taxAmount: order.taxAmount.toString(),
       deliveryFee: (order.deliveryFee ?? new Prisma.Decimal(0)).toString(),
-      totalAmount: order.totalAmount.toString(),
+      // The delivery fee is added to the bill at checkout (computeBill), so the
+      // order row's own totalAmount leaves it out. The customer has to be
+      // quoted what the rider will actually collect, so add it here.
+      totalAmount: round2(
+        Number(order.totalAmount) + Number(order.deliveryFee ?? 0),
+      ).toFixed(2),
       etaMinutes: order.deliveryEtaAt
         ? Math.max(
             1,
