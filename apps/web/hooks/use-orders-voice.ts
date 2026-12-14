@@ -63,8 +63,12 @@ export function ordersVoiceLine(order: ManagedOrder): string {
   return `Naya order, order number ${short}, ${where}. ${items}. ${amount}, ${pay}`;
 }
 
-export function useOrdersVoice(pending: ManagedOrder[] | undefined, enabled: boolean) {
+export function useOrdersVoice(orders: ManagedOrder[] | undefined, enabled: boolean) {
   const timers = useRef<Map<string, { id: number; spoken: number }>>(new Map());
+  // Orders that were already on screen when this page opened are not news:
+  // they are marked known up front so a reload does not read the whole counter
+  // out loud. Only an order that arrives while the screen is open is spoken.
+  const knownRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     const seen = timers.current;
@@ -73,8 +77,12 @@ export function useOrdersVoice(pending: ManagedOrder[] | undefined, enabled: boo
       seen.clear();
       return;
     }
-    if (!pending) return;
-    const live = new Set(pending.map((o) => o.id));
+    if (!orders) return;
+    if (knownRef.current === null) {
+      knownRef.current = new Set(orders.map((o) => o.id));
+      return;
+    }
+    const live = new Set(orders.map((o) => o.id));
 
     // An order that was accepted, cancelled or paid stops speaking.
     for (const [id, t] of seen) {
@@ -84,7 +92,9 @@ export function useOrdersVoice(pending: ManagedOrder[] | undefined, enabled: boo
       }
     }
 
-    for (const order of pending) {
+    for (const order of orders) {
+      if (knownRef.current.has(order.id)) continue;
+      knownRef.current.add(order.id);
       if (seen.has(order.id)) continue;
       const line = ordersVoiceLine(order);
       speak(line);
@@ -102,7 +112,7 @@ export function useOrdersVoice(pending: ManagedOrder[] | undefined, enabled: boo
       }, REPEAT_MS);
       seen.set(order.id, state);
     }
-  }, [pending, enabled]);
+  }, [orders, enabled]);
 
   useEffect(
     () => () => {

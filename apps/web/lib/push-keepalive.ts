@@ -118,9 +118,10 @@ export async function enableAlerts(): Promise<AlertState> {
   try {
     await save(await subscribeToPush(cfg.publicKey));
     set("on");
-  } catch (e) {
-    const message = e instanceof Error ? e.message : "";
-    set(message === "permission-denied" ? "blocked" : "off");
+  } catch {
+    // A dismissed prompt is not a block: only a real "denied" leaves the device
+    // unable to ask again, and only then is the red banner honest.
+    set(Notification.permission === "denied" ? "blocked" : "off");
   }
   return state;
 }

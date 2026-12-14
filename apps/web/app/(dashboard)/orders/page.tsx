@@ -100,6 +100,10 @@ function OrdersView() {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const { data: pendingOrders } = useManagedOrders(branchId, "pending");
   const pendingCount = pendingOrders?.length ?? 0;
+  // New orders arrive either as "to accept" or straight into "in progress"
+  // (a branch that auto-accepts). The voice listens to both, so a QR order is
+  // read out loud whichever queue it lands in.
+  const { data: activeForVoice } = useManagedOrders(branchId, "active");
 
   // Kitchen voice: reads each new pending order aloud on this device. On by
   // default and remembered, because the owner wants alerts that never switch
@@ -109,7 +113,11 @@ function OrdersView() {
   // Browsers only allow sound after the first touch: unlock on the first tap so
   // the very first new order of the day is already read out loud.
   useEffect(() => installAudioUnlock(), []);
-  useOrdersVoice(pendingOrders, voiceOn);
+  const voiceQueue = useMemo(
+    () => [...(pendingOrders ?? []), ...(activeForVoice ?? [])],
+    [pendingOrders, activeForVoice],
+  );
+  useOrdersVoice(voiceQueue, voiceOn);
   const toggleVoice = () =>
     setVoiceOn((on) => {
       ordersVoiceSave(!on);
