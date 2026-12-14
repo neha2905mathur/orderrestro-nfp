@@ -234,6 +234,30 @@ export default function DeliveryMenuPage() {
     }
   };
 
+  // Live state of the order just placed: the shop has to accept it, so this
+  // page reports the shop's real decision instead of promising a delivery that
+  // may be declined (or never seen because the shop had closed).
+  const { data: liveOrder } = useQuery({
+    queryKey: ["public-delivery-order", placed?.id, placedKey],
+    queryFn: () =>
+      api.get<{
+        orderNumber: string;
+        acceptance: PlacedOrder["acceptance"];
+        status: string;
+        reason: string | null;
+        totalAmount: string;
+        etaMinutes: number | null;
+      }>(`/public/delivery/order/${placed!.id}?key=${encodeURIComponent(placedKey!)}`),
+    enabled: !!placed && !!placedKey && placed.acceptance === "PENDING",
+    refetchInterval: 5000,
+    retry: false,
+  });
+  const acceptance = liveOrder?.acceptance ?? placed?.acceptance;
+  const orderStatus = liveOrder?.status ?? placed?.status;
+  const declinedReason = liveOrder?.reason ?? placed?.reason ?? null;
+  const isDeclined = acceptance === "REJECTED" || orderStatus === "CANCELLED";
+  const isAccepted = acceptance === "ACCEPTED";
+
   if (isLoading) {
     return (
       <main className={`mx-auto w-full max-w-2xl px-4 py-6 ${GREEN_ACCENT}`}>
@@ -258,30 +282,6 @@ export default function DeliveryMenuPage() {
       </main>
     );
   }
-
-  // Live state of the order just placed: the shop has to accept it, so this
-  // page reports the shop's real decision instead of promising a delivery that
-  // may be declined (or never seen because the shop had closed).
-  const { data: liveOrder } = useQuery({
-    queryKey: ["public-delivery-order", placed?.id, placedKey],
-    queryFn: () =>
-      api.get<{
-        orderNumber: string;
-        acceptance: PlacedOrder["acceptance"];
-        status: string;
-        reason: string | null;
-        totalAmount: string;
-        etaMinutes: number | null;
-      }>(`/public/delivery/order/${placed!.id}?key=${encodeURIComponent(placedKey!)}`),
-    enabled: !!placed && !!placedKey && placed.acceptance === "PENDING",
-    refetchInterval: 5000,
-    retry: false,
-  });
-  const acceptance = liveOrder?.acceptance ?? placed?.acceptance;
-  const orderStatus = liveOrder?.status ?? placed?.status;
-  const declinedReason = liveOrder?.reason ?? placed?.reason ?? null;
-  const isDeclined = acceptance === "REJECTED" || orderStatus === "CANCELLED";
-  const isAccepted = acceptance === "ACCEPTED";
 
   if (placed) {
     return (
