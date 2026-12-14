@@ -168,6 +168,10 @@ model Branch {
   // one from the dashboard; true = accepted automatically on arrival.
   autoConfirmOrders       Boolean @default(false)
   autoConfirmReservations Boolean @default(false)
+  // Public delivery storefront (/d): true = the shop is not taking delivery
+  // orders right now. The page says so and refuses to place one. Table QR,
+  // kiosk, POS and walk-in orders are unaffected.
+  deliveryOrdersPaused    Boolean @default(false)
 
   // Reservation guest emails (#200/#232): confirmation + reminder emails
   // to the guest, staff reminders, and how far ahead reminders start.

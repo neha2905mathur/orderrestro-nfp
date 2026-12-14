@@ -63,8 +63,13 @@ export class PublicDeliveryService {
       taxMode: branch.taxMode,
       taxLabel: resolveTaxLabel(branch.taxRegime, branch.taxLabel),
       // Without zones the shop still takes delivery orders; the fee is simply
-      // zero and no pincode is refused.
-      delivery: { zonesConfigured: zones > 0 },
+      // zero and no pincode is refused. `paused` is the owner's own switch
+      // (Settings > Online orders): the page must say so before the guest
+      // fills in an address, not after the order is refused.
+      delivery: {
+        zonesConfigured: zones > 0,
+        paused: branch.deliveryOrdersPaused,
+      },
       categories: categories.filter((c) => c.items.length > 0),
     };
   }
@@ -80,6 +85,17 @@ export class PublicDeliveryService {
 
   async createOrder(dto: PublicDeliveryOrderDto) {
     const branch = await this.resolveBranch();
+
+    // The owner has switched delivery orders off: refuse before anything is
+    // written, so the guest is told plainly instead of waiting on an order
+    // nobody is going to accept.
+    if (branch.deliveryOrdersPaused) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'DELIVERY_PAUSED',
+        message: 'The shop is not taking delivery orders right now',
+      });
+    }
 
     // A retry of a submit that already went through hands back the same order
     // instead of sending the kitchen a second one.

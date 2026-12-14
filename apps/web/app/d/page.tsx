@@ -49,7 +49,7 @@ interface DeliveryMenu {
   logoUrl: string | null;
   currency: string;
   taxMode: "INCLUSIVE" | "EXCLUSIVE";
-  delivery: { zonesConfigured: boolean };
+  delivery: { zonesConfigured: boolean; paused: boolean };
   categories: MenuCategory[];
 }
 
@@ -146,6 +146,11 @@ export default function DeliveryMenuPage() {
     retry: false,
   });
 
+  // The owner's own switch (Settings > Online orders): while delivery orders
+  // are paused nothing can be ordered here, and the page says so up front
+  // instead of collecting an address for an order that would be refused.
+  const paused = !!data?.delivery.paused;
+
   const cartTotal = useMemo(
     () => cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
     [cart],
@@ -164,6 +169,7 @@ export default function DeliveryMenuPage() {
     /^\d{6}$/.test(pincode) &&
     !outsideZone &&
     !belowMinimum &&
+    !paused &&
     !placing;
 
   const addLine = (item: MenuItem, portion?: "HALF" | "FULL") => {
@@ -383,6 +389,13 @@ export default function DeliveryMenuPage() {
         </div>
       </header>
 
+      {paused && (
+        <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-3 text-sm font-medium text-destructive">
+          Abhi delivery order band hai — dukaan ne online delivery orders roke hue hain.
+          Table par khane ke liye table ka QR scan karein, ya thodi der baad try karein.
+        </p>
+      )}
+
       {!data.delivery.zonesConfigured && (
         <p className="mt-4 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
           Delivery fee abhi set nahi hai — abhi ₹0 lagega.
@@ -558,7 +571,13 @@ export default function DeliveryMenuPage() {
             </p>
           </div>
           <Button className="h-11 px-5" disabled={!canPlace} onClick={() => void placeOrder()}>
-            {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cash on delivery — order karein"}
+            {placing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : paused ? (
+              "Abhi order band hai"
+            ) : (
+              "Cash on delivery — order karein"
+            )}
           </Button>
         </div>
       </div>
