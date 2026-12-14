@@ -10,6 +10,8 @@ import { PublicTrackController } from './public-track.controller';
 import { PublicTrackService } from './public-track.service';
 import { PublicBillController } from './public-bill.controller';
 import { PublicBillService } from './public-bill.service';
+import { PublicDeliveryController } from './public-delivery.controller';
+import { PublicDeliveryService } from './public-delivery.service';
 import { PublicKioskController } from './public-kiosk.controller';
 import { PublicKioskService } from './public-kiosk.service';
 import { PublicMenuController } from './public-menu.controller';
@@ -17,6 +19,7 @@ import { PublicMenuService } from './public-menu.service';
 import { PublicReservationsController } from './public-reservations.controller';
 import { PublicReservationsService } from './public-reservations.service';
 import { ReservationsModule } from '../reservations/reservations.module';
+import { DeliveryModule } from '../delivery/delivery.module';
 
 @Module({
   imports: [
@@ -28,10 +31,12 @@ import { ReservationsModule } from '../reservations/reservations.module';
     RatingsModule,
     BillShareModule,
     ReservationsModule,
+    DeliveryModule,
   ],
   controllers: [
     PublicMenuController,
     PublicKioskController,
+    PublicDeliveryController,
     PublicBillController,
     PublicTrackController,
     PublicReservationsController,
@@ -39,6 +44,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
   providers: [
     PublicMenuService,
     PublicKioskService,
+    PublicDeliveryService,
     PublicBillService,
     PublicTrackService,
     PublicReservationsService,

@@ -214,6 +214,36 @@ export const kioskOrderSchema = z.object({
 });
 export type KioskOrderDto = z.infer<typeof kioskOrderSchema>;
 
+// Public delivery storefront (/d): the table-QR basket plus the address the
+// food goes to. Cash on delivery only for now, so no payment field. Free-text
+// kitchen notes are allowed here (the guest is describing their own food) but
+// capped, and the storefront's own note is separate so it never reaches the
+// kitchen ticket as an instruction.
+export const publicDeliveryOrderSchema = z.object({
+  guestName: z.string().trim().min(1, "Please enter your name").max(60),
+  guestPhone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number"),
+  delivery: z.object({
+    address: z.string().trim().min(5, "Please enter your address").max(300),
+    pincode: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, "Enter a valid 6-digit pincode"),
+    // Where the guest asked to be met: a shared GPS fix and/or a named place.
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    place: z.string().trim().max(200).optional(),
+  }),
+  note: z.string().trim().max(200).optional(),
+  items: z.array(publicCartItemSchema).min(1).max(50),
+  // Made by the phone for this basket and reused on every retry, so a double
+  // tap or a dropped connection can never create a second order.
+  idempotencyKey: z.string().trim().min(8).max(80).optional(),
+});
+export type PublicDeliveryOrderDto = z.infer<typeof publicDeliveryOrderSchema>;
+
 // What a cashier may enter against a bill. Shared by the bill preview and
 // checkout so the figures on the printed bill are exactly what is charged.
 const billAdjustmentFields = {

@@ -1,0 +1,491 @@
+"use client";
+
+// Public delivery storefront: the shop's live menu, a pincode quote and one
+// cash-on-delivery order. Reached from the GharTak card ("Neha Food Point —
+// Dusra outlet — menu dekhein"), so it must open straight onto the menu with
+// no login and no table.
+//
+// The page only previews prices; the server recomputes the bill, the tax and
+// the delivery fee from the live menu and the shop's zones.
+
+import { useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { api, ApiError } from "@/lib/api";
+import { formatCurrency } from "@/lib/format";
+import { toInclusivePrice } from "@/lib/pricing-preview";
+import { uuid } from "@/lib/uuid";
+
+interface MenuItem {
+  id: string;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+  price: string;
+  halfPrice: string | null;
+  pausedUntil: string | null;
+  taxRatePercent: string;
+  isVeg: boolean;
+  modifierGroups?: {
+    modifierGroup: { id: string; name: string; minSelect: number; isRequired: boolean };
+  }[];
+}
+
+interface MenuCategory {
+  id: string;
+  name: string;
+  items: MenuItem[];
+}
+
+interface DeliveryMenu {
+  restaurantName: string;
+  branchName: string;
+  address: string | null;
+  phone: string | null;
+  logoUrl: string | null;
+  currency: string;
+  taxMode: "INCLUSIVE" | "EXCLUSIVE";
+  delivery: { zonesConfigured: boolean };
+  categories: MenuCategory[];
+}
+
+interface Quote {
+  deliverable: boolean;
+  zoneName?: string;
+  fee?: number;
+  minOrderAmount?: number;
+  etaMinutes?: number;
+}
+
+interface PlacedOrder {
+  orderNumber: string;
+  currency: string;
+  subtotal: string;
+  deliveryFee: string;
+  totalAmount: string;
+  etaMinutes: number | null;
+  items: { name: string; quantity: number; lineTotal: string }[];
+}
+
+// One cart line = an item at one portion. Half and Full of the same dish are
+// two separate lines, exactly as the bill will show them.
+interface CartLine {
+  key: string;
+  menuItemId: string;
+  name: string;
+  portion?: "HALF" | "FULL";
+  unitPrice: number;
+  quantity: number;
+}
+
+const GREEN_ACCENT =
+  "[--primary:#16A34A] [--primary-hover:#15803D] dark:[--primary:#22C55E] dark:[--primary-hover:#16A34A]";
+
+export default function DeliveryMenuPage() {
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [note, setNote] = useState("");
+  const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [placed, setPlaced] = useState<PlacedOrder | null>(null);
+  // One key per basket, kept across retries: a double tap or a dropped
+  // connection must never send the kitchen a second order.
+  const attempt = useRef<{ sig: string; key: string } | null>(null);
+
+  const { data, isLoading, error: menuError } = useQuery({
+    queryKey: ["public-delivery-menu"],
+    queryFn: () => api.get<DeliveryMenu>("/public/delivery/menu"),
+    retry: false,
+    refetchInterval: 60_000,
+  });
+
+  const formatPrice = (amount: number | string) =>
+    formatCurrency(amount, data?.currency, "en-IN");
+
+  // A dish that needs options chosen (a required modifier group) or is paused
+  // cannot be ordered from this page yet: the server would reject the line,
+  // so it is offered with a note instead of a button that always fails.
+  const itemBlockedReason = (item: MenuItem): string | null => {
+    if (item.pausedUntil && new Date(item.pausedUntil).getTime() > Date.now()) {
+      return "Abhi available nahi";
+    }
+    const needsOptions = (item.modifierGroups ?? []).some(
+      (g) => g.modifierGroup.isRequired && g.modifierGroup.minSelect > 0,
+    );
+    return needsOptions ? "Options ke liye shop ko call karein" : null;
+  };
+
+  const displayPrice = (item: MenuItem, portion?: "HALF" | "FULL") =>
+    toInclusivePrice(
+      Number(portion === "HALF" && item.halfPrice != null ? item.halfPrice : item.price),
+      Number(item.taxRatePercent ?? 0),
+      data?.taxMode ?? "INCLUSIVE",
+    );
+
+  // The fee and the minimum order come from the shop's own delivery zones.
+  const { data: quote, isFetching: quoting } = useQuery({
+    queryKey: ["public-delivery-quote", pincode],
+    queryFn: () => api.get<Quote>(`/public/delivery/quote?pincode=${encodeURIComponent(pincode)}`),
+    enabled: /^\d{6}$/.test(pincode),
+    retry: false,
+  });
+
+  const cartTotal = useMemo(
+    () => cart.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
+    [cart],
+  );
+  const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
+  const deliveryFee = quote?.deliverable ? Number(quote.fee ?? 0) : 0;
+  const grandTotal = cartTotal + deliveryFee;
+  const belowMinimum =
+    !!quote?.deliverable && Number(quote.minOrderAmount ?? 0) > cartTotal;
+  const outsideZone = !!quote && !quote.deliverable;
+  const canPlace =
+    cart.length > 0 &&
+    guestName.trim().length > 0 &&
+    /^[6-9]\d{9}$/.test(guestPhone) &&
+    address.trim().length >= 5 &&
+    /^\d{6}$/.test(pincode) &&
+    !outsideZone &&
+    !belowMinimum &&
+    !placing;
+
+  const addLine = (item: MenuItem, portion?: "HALF" | "FULL") => {
+    const key = `${item.id}:${portion ?? "FULL"}`;
+    setCart((current) => {
+      const found = current.find((l) => l.key === key);
+      if (found) {
+        return current.map((l) =>
+          l.key === key ? { ...l, quantity: Math.min(20, l.quantity + 1) } : l,
+        );
+      }
+      return [
+        ...current,
+        {
+          key,
+          menuItemId: item.id,
+          name: item.name,
+          portion,
+          unitPrice: displayPrice(item, portion),
+          quantity: 1,
+        },
+      ];
+    });
+  };
+
+  const changeQty = (key: string, delta: number) =>
+    setCart((current) =>
+      current
+        .map((l) =>
+          l.key === key ? { ...l, quantity: Math.max(0, Math.min(20, l.quantity + delta)) } : l,
+        )
+        .filter((l) => l.quantity > 0),
+    );
+
+  const placeOrder = async () => {
+    setError(null);
+    setPlacing(true);
+    const body = {
+      guestName: guestName.trim(),
+      guestPhone: guestPhone.trim(),
+      delivery: { address: address.trim(), pincode: pincode.trim() },
+      ...(note.trim() ? { note: note.trim() } : {}),
+      items: cart.map((l) => ({
+        menuItemId: l.menuItemId,
+        quantity: l.quantity,
+        modifierIds: [] as string[],
+        ...(l.portion ? { portion: l.portion } : {}),
+      })),
+    };
+    const sig = JSON.stringify(body);
+    if (!attempt.current || attempt.current.sig !== sig) {
+      attempt.current = { sig, key: uuid() };
+    }
+    try {
+      const order = await api.post<PlacedOrder>("/public/delivery/order", {
+        ...body,
+        idempotencyKey: attempt.current.key,
+      });
+      attempt.current = null;
+      setPlaced(order);
+      setCart([]);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Order could not be placed. Please try again.");
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <main className={`mx-auto w-full max-w-2xl px-4 py-6 ${GREEN_ACCENT}`}>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="mt-3 h-4 w-64" />
+        <div className="mt-6 space-y-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+      </main>
+    );
+  }
+
+  if (menuError || !data) {
+    return (
+      <main className="mx-auto w-full max-w-2xl px-4 py-10 text-center">
+        <p className="text-lg font-semibold">Menu is not available right now</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Please try again in a minute, or call the shop.
+        </p>
+      </main>
+    );
+  }
+
+  if (placed) {
+    return (
+      <main className={`mx-auto w-full max-w-2xl px-4 py-10 ${GREEN_ACCENT}`}>
+        <div className="rounded-2xl border border-border p-6 text-center">
+          <p className="text-sm font-medium text-primary">Order placed</p>
+          <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {placed.etaMinutes
+              ? `Aaya ja raha hai, takreeban ${placed.etaMinutes} minute`
+              : "Shop order confirm karke bhejegi"}
+          </p>
+          <div className="mt-5 space-y-1 text-left text-sm">
+            {placed.items.map((line, i) => (
+              <div key={i} className="flex justify-between">
+                <span>
+                  {line.quantity} × {line.name}
+                </span>
+                <span>{formatPrice(line.lineTotal)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between border-t border-border pt-2">
+              <span>Delivery</span>
+              <span>{formatPrice(placed.deliveryFee)}</span>
+            </div>
+            <div className="flex justify-between font-semibold">
+              <span>Total</span>
+              <span>{formatPrice(placed.totalAmount)}</span>
+            </div>
+          </div>
+          <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
+            Cash on delivery — rider ko {formatPrice(placed.totalAmount)} dena hai.
+          </p>
+          <Button className="mt-5 h-11 w-full" onClick={() => setPlaced(null)}>
+            Aur order karein
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className={`mx-auto w-full max-w-2xl px-4 pb-40 pt-6 ${GREEN_ACCENT}`}>
+      <header className="flex items-center gap-3">
+        {data.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={data.logoUrl} alt="" className="h-12 w-12 rounded-xl object-cover" />
+        ) : (
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <ShoppingBag className="h-6 w-6" />
+          </div>
+        )}
+        <div>
+          <h1 className="text-xl font-bold leading-tight">{data.restaurantName}</h1>
+          <p className="text-sm text-muted-foreground">
+            Home delivery{data.address ? ` · ${data.address}` : ""}
+          </p>
+        </div>
+      </header>
+
+      {!data.delivery.zonesConfigured && (
+        <p className="mt-4 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+          Delivery fee abhi set nahi hai — abhi ₹0 lagega.
+        </p>
+      )}
+
+      {data.categories.map((category) => (
+        <section key={category.id} className="mt-6">
+          <h2 className="text-base font-semibold">{category.name}</h2>
+          <div className="mt-2 space-y-2">
+            {category.items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start gap-3 rounded-xl border border-border p-3"
+              >
+                {item.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium leading-snug">{item.name}</p>
+                  {item.description && (
+                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {item.description}
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {itemBlockedReason(item) ? (
+                      <p className="text-xs text-muted-foreground">{itemBlockedReason(item)}</p>
+                    ) : item.halfPrice != null ? (
+                      <>
+                        <Button
+                          variant="outline"
+                          className="h-9 px-3 text-sm"
+                          onClick={() => addLine(item, "HALF")}
+                        >
+                          Half · {formatPrice(displayPrice(item, "HALF"))}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="h-9 px-3 text-sm"
+                          onClick={() => addLine(item, "FULL")}
+                        >
+                          Full · {formatPrice(displayPrice(item, "FULL"))}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        className="h-9 px-3 text-sm"
+                        onClick={() => addLine(item)}
+                      >
+                        Add · {formatPrice(displayPrice(item))}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      <section className="mt-8">
+        <h2 className="text-base font-semibold">Your order</h2>
+        {cart.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">Abhi kuch add nahi kiya.</p>
+        ) : (
+          <div className="mt-2 space-y-2">
+            {cart.map((line) => (
+              <div key={line.key} className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {line.name}
+                    {line.portion === "HALF" ? " (Half)" : ""}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatPrice(line.unitPrice)} × {line.quantity} ={" "}
+                    {formatPrice(line.unitPrice * line.quantity)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button variant="outline" className="h-8 w-8 p-0" onClick={() => changeQty(line.key, -1)}>
+                    {line.quantity === 1 ? <Trash2 className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5" />}
+                  </Button>
+                  <Button variant="outline" className="h-8 w-8 p-0" onClick={() => changeQty(line.key, 1)}>
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="mt-6 space-y-3">
+        <h2 className="text-base font-semibold">Delivery details</h2>
+        <div>
+          <Label htmlFor="d-name">Naam</Label>
+          <Input id="d-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} maxLength={60} />
+        </div>
+        <div>
+          <Label htmlFor="d-phone">Mobile number</Label>
+          <Input
+            id="d-phone"
+            inputMode="numeric"
+            value={guestPhone}
+            onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+          />
+        </div>
+        <div>
+          <Label htmlFor="d-address">Address</Label>
+          <Input
+            id="d-address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            maxLength={300}
+            placeholder="Ghar / dukaan ka pata"
+          />
+        </div>
+        <div>
+          <Label htmlFor="d-pin">Pincode</Label>
+          <Input
+            id="d-pin"
+            inputMode="numeric"
+            value={pincode}
+            onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          />
+          {quoting && <p className="mt-1 text-xs text-muted-foreground">Checking…</p>}
+          {outsideZone && (
+            <p className="mt-1 text-xs text-destructive">
+              Is pincode par delivery nahi hoti. Doosra pincode daalein ya shop ko call karein.
+            </p>
+          )}
+          {quote?.deliverable && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {quote.zoneName}
+              {quote.etaMinutes ? ` · ~${quote.etaMinutes} min` : ""} · Delivery{" "}
+              {formatPrice(Number(quote.fee ?? 0))}
+            </p>
+          )}
+        </div>
+        <div>
+          <Label htmlFor="d-note">Note (optional)</Label>
+          <Input
+            id="d-note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={200}
+            placeholder="Jaise: tez mirch nahi"
+          />
+        </div>
+      </section>
+
+      {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+      {belowMinimum && (
+        <p className="mt-4 text-sm text-destructive">
+          Minimum order {formatPrice(Number(quote?.minOrderAmount ?? 0))} hai.
+        </p>
+      )}
+
+      <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
+          <div className="text-sm">
+            <p className="font-semibold">{formatPrice(grandTotal)}</p>
+            <p className="text-xs text-muted-foreground">
+              {cartCount} item{cartCount === 1 ? "" : "s"}
+              {deliveryFee > 0 ? ` · delivery ${formatPrice(deliveryFee)}` : ""}
+            </p>
+          </div>
+          <Button className="h-11 px-5" disabled={!canPlace} onClick={() => void placeOrder()}>
+            {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cash on delivery — order karein"}
+          </Button>
+        </div>
+      </div>
+    </main>
+  );
+}
