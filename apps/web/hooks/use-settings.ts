@@ -45,8 +45,6 @@ export interface BranchSettings {
   ticketMode: "KDS" | "BILL_ONLY";
   autoConfirmOrders: boolean;
   autoConfirmReservations: boolean;
-  // Public delivery storefront (/d) pause switch — Settings > Online orders.
-  deliveryOrdersPaused: boolean;
   kioskToken: string | null;
   kioskDineInEnabled: boolean;
   kioskTakeawayEnabled: boolean;

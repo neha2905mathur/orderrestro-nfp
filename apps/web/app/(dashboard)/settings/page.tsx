@@ -98,19 +98,11 @@ function OnlineOrdersCard({
   branch,
 }: {
   branchId: string | null;
-  branch: {
-    autoConfirmOrders: boolean;
-    autoConfirmReservations: boolean;
-    deliveryOrdersPaused: boolean;
-  };
+  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean };
 }) {
   const { t } = useI18n();
   const update = useUpdateBranchSettings(branchId);
-  const save = (dto: {
-    autoConfirmOrders?: boolean;
-    autoConfirmReservations?: boolean;
-    deliveryOrdersPaused?: boolean;
-  }) =>
+  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean }) =>
     update.mutate(dto, {
       onSuccess: () => toast.success(t("Saved")),
       onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not save")),
@@ -136,20 +128,6 @@ function OnlineOrdersCard({
           checked={branch.autoConfirmOrders}
           disabled={update.isPending}
           onCheckedChange={(v) => save({ autoConfirmOrders: v })}
-        />
-      </div>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
-        <div className="flex flex-col gap-0.5">
-          <Label htmlFor="pause-delivery-orders">{t("Pause delivery orders")}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t("On = your online delivery menu stops taking orders and says the shop is not delivering right now. Table QR, counter and walk-in orders keep working.")}
-          </p>
-        </div>
-        <Switch
-          id="pause-delivery-orders"
-          checked={branch.deliveryOrdersPaused}
-          disabled={update.isPending}
-          onCheckedChange={(v) => save({ deliveryOrdersPaused: v })}
         />
       </div>
       <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">

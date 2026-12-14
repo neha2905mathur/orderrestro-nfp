@@ -50,8 +50,6 @@ export const branchSettingsSchema = z.object({
   ...branchTaxSettingsSchema.shape,
   // Online order / table-booking handling (false = staff accept manually).
   autoConfirmOrders: z.boolean().optional(),
-  // Public delivery storefront (/d): true = not taking delivery orders now.
-  deliveryOrdersPaused: z.boolean().optional(),
   autoConfirmReservations: z.boolean().optional(),
   reservationEmailsEnabled: z.boolean().optional(),
   reservationRemindersEnabled: z.boolean().optional(),
