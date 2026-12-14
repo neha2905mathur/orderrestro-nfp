@@ -6,8 +6,11 @@ import type { FileFilterCallback } from 'multer';
 // Free-tier hosting has an ephemeral filesystem: files written to disk vanish
 // on the next deploy. Small images (menu dish photos, rating photos) are
 // therefore returned as base64 data URIs and stored in Postgres instead of
-// /uploads. Callers downscale before uploading, so cap at 2 MB of raw bytes.
-const MAX_BYTES = 2 * 1024 * 1024;
+// /uploads. The browser downscales to 800px JPEG before uploading, so the
+// bytes that arrive here are normally well under 300 KB; the cap is set high
+// enough that an un-compressed phone photo (3-5 MB) is never rejected with a
+// bare "file too large" instead of the item saving.
+const MAX_BYTES = 8 * 1024 * 1024;
 const OK_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 export const dataUriImageUploadOptions = {
@@ -15,7 +18,7 @@ export const dataUriImageUploadOptions = {
   limits: { fileSize: MAX_BYTES },
   fileFilter: (_req: Request, file: Express.Multer.File, cb: FileFilterCallback) => {
     if (!OK_MIME.has(file.mimetype)) {
-      return cb(new BadRequestException('Use a jpg, png, webp or gif picture (max 2 MB)'));
+      return cb(new BadRequestException('Use a jpg, png, webp or gif picture (max 8 MB)'));
     }
     cb(null, true);
   },
