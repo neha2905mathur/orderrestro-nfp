@@ -126,6 +126,10 @@ export class DeliveryService {
         branchId,
         type: 'DELIVERY',
         status: { not: 'CANCELLED' },
+        // An online order whose payment has not landed yet is not ready to be
+        // handed to a rider: it stays on Orders ("Waiting for online
+        // payment") until the money releases it.
+        ...(history ? {} : { heldForPayment: false }),
         deliveryStatus: history
           ? { in: ['DELIVERED', 'FAILED'] }
           : { in: ['UNASSIGNED', 'ASSIGNED', 'PICKED_UP'] },

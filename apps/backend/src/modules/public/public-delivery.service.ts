@@ -187,6 +187,11 @@ export class PublicDeliveryService {
             // ONLINE only records how the guest means to pay; the money is
             // asked for after the shop accepts (see payOnline).
             payIntent: payment,
+            // An online order waits for its money: accepting it does not send
+            // a ticket to the kitchen, the payment does (releaseHeldOrder).
+            // Cash on delivery is unchanged - it is cooked as soon as the shop
+            // accepts it, and the rider collects at the door.
+            heldForPayment: payment === 'ONLINE',
             // A pincode outside the shop's zones (or left blank) is taken at
             // the quoted default rate instead of being refused.
             allowOutOfZoneDelivery: quote.manual,

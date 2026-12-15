@@ -973,14 +973,22 @@ export class OrdersService {
           'This order was just accepted or declined by someone else',
         );
       }
-      if (!this.isDeferred(order.scheduledFor ?? undefined)) {
+      // An order still waiting for its online payment gets no tickets here:
+      // the money releases it (releaseHeldOrder), so accepting it only says
+      // yes to the guest. Cash and pay-at-counter orders cook now.
+      if (
+        !order.heldForPayment &&
+        !this.isDeferred(order.scheduledFor ?? undefined)
+      ) {
         await this.generateKots(tx, orderId, branchId, order.items);
       }
     });
     // The guest's own phone, if it asked to hear about this order.
     this.webPush.sendToOrder(orderId, {
       title: 'Order accepted',
-      body: `Order ${order.orderNumber} is with the kitchen now`,
+      body: order.heldForPayment
+        ? `Order ${order.orderNumber} accepted - complete the payment to start it`
+        : `Order ${order.orderNumber} is with the kitchen now`,
       tag: `order-${orderId}`,
     });
     this.realtime.emitToBranch(branchId, 'order.updated', {
@@ -995,18 +1003,22 @@ export class OrdersService {
       entityId: orderId,
       metadata: { orderNumber: order.orderNumber, type: order.type },
     });
-    try {
-      await this.notifications.notifyByPermission(branchId, 'kds.manage', {
-        type: 'order.new',
-        title: 'New online order',
-        body: `Order ${order.orderNumber} (${order.type.replace('_', ' ')})`,
-        entity: 'Order',
-        entityId: orderId,
-      });
-    } catch (err) {
-      this.logger.warn(
-        `Failed to notify kitchen of accepted order ${orderId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+    // No kitchen alert for an order that has no ticket yet: the payment's own
+    // release tells the kitchen when the food may start.
+    if (!order.heldForPayment) {
+      try {
+        await this.notifications.notifyByPermission(branchId, 'kds.manage', {
+          type: 'order.new',
+          title: 'New online order',
+          body: `Order ${order.orderNumber} (${order.type.replace('_', ' ')})`,
+          entity: 'Order',
+          entityId: orderId,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed to notify kitchen of accepted order ${orderId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
     return this.getOrder(branchId, orderId);
   }

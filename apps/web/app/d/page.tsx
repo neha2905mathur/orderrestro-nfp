@@ -503,6 +503,9 @@ export default function DeliveryMenuPage() {
                   `Ab pay karein — ${formatPrice(liveOrder?.totalAmount ?? placed.totalAmount)}`
                 )}
               </Button>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Payment hote hi kitchen shuru karega.
+              </p>
               {payError && <p className="mt-2 text-sm text-destructive">{payError}</p>}
             </>
           ) : isAccepted ? (
