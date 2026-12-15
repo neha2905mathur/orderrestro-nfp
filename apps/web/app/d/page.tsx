@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { ArrowLeft, Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -124,6 +124,9 @@ export default function DeliveryMenuPage() {
   const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
   const [payBusy, setPayBusy] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  // Two steps on a phone: the menu with the cart, then the delivery details and
+  // the payment choice, so the whole form is not one long scroll under the menu.
+  const [step, setStep] = useState<"menu" | "details">("menu");
   // One key per basket, kept across retries: a double tap or a dropped
   // connection must never send the kitchen a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -159,6 +162,15 @@ export default function DeliveryMenuPage() {
       // still works with in-memory state only.
     }
   }, []);
+
+  // A new step starts at the top of the page, like a new screen.
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0 });
+    } catch {
+      // nothing to scroll
+    }
+  }, [step]);
 
   const confirmGuest = () => {
     const trimmed = nameDraft.trim();
@@ -217,7 +229,7 @@ export default function DeliveryMenuPage() {
   const deliveryFee = quote?.deliverable ? Number(quote.fee ?? 0) : 0;
   const grandTotal = cartTotal + deliveryFee;
   const belowMinimum =
-    !!quote?.deliverable && Number(quote.minOrderAmount ?? 0) > cartTotal;
+    cart.length > 0 && !!quote?.deliverable && Number(quote.minOrderAmount ?? 0) > cartTotal;
   const outsideZone = !!quote && !quote.deliverable;
   const canPlace =
     cart.length > 0 &&
@@ -557,6 +569,7 @@ export default function DeliveryMenuPage() {
             onClick={() => {
               setPlaced(null);
               setPlacedKey(null);
+              setStep("menu");
               try {
                 sessionStorage.removeItem(PLACED_KEY);
               } catch {
@@ -566,6 +579,174 @@ export default function DeliveryMenuPage() {
           >
             {isDeclined ? "Menu par wapas" : "Aur order karein"}
           </Button>
+        </div>
+      </main>
+    );
+  }
+
+  if (step === "details" && cart.length > 0) {
+    return (
+      <main className={`mx-auto w-full max-w-2xl px-4 pb-40 pt-4 ${GREEN_ACCENT}`}>
+        <button
+          type="button"
+          onClick={() => setStep("menu")}
+          className="flex items-center gap-1 text-sm font-medium text-muted-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> Menu
+        </button>
+        <h1 className="mt-3 text-xl font-bold">Delivery details</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Pata aur payment chunein, phir order dukaan ko jayega.
+        </p>
+
+        <section className="mt-5 rounded-2xl border border-border p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Aapka order</h2>
+            <button
+              type="button"
+              onClick={() => setStep("menu")}
+              className="text-sm font-medium text-primary"
+            >
+              Badlein
+            </button>
+          </div>
+          <div className="mt-3 space-y-1 text-sm">
+            {cart.map((line) => (
+              <div key={line.key} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate">
+                  {line.quantity} × {line.name}
+                  {line.portion === "HALF" ? " (Half)" : ""}
+                </span>
+                <span className="shrink-0">{formatPrice(line.unitPrice * line.quantity)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between border-t border-border pt-2 text-muted-foreground">
+              <span>Delivery</span>
+              <span>{formatPrice(deliveryFee)}</span>
+            </div>
+            <div className="flex justify-between font-semibold">
+              <span>Total</span>
+              <span>{formatPrice(grandTotal)}</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-5 space-y-3">
+          <h2 className="text-base font-semibold">Kahan bhejein?</h2>
+          <div>
+            <Label htmlFor="d-name">Naam</Label>
+            <Input id="d-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} maxLength={60} />
+          </div>
+          <div>
+            <Label htmlFor="d-phone">Mobile number</Label>
+            <Input
+              id="d-phone"
+              inputMode="numeric"
+              value={guestPhone}
+              onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+            />
+          </div>
+          <div>
+            <Label htmlFor="d-address">Address</Label>
+            <Input
+              id="d-address"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              maxLength={300}
+              placeholder="Ghar / dukaan ka pata"
+            />
+          </div>
+          <div>
+            <Label htmlFor="d-pin">Pincode (optional)</Label>
+            <Input
+              id="d-pin"
+              inputMode="numeric"
+              value={pincode}
+              onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
+            {quoting && <p className="mt-1 text-xs text-muted-foreground">Checking…</p>}
+            {outsideZone && (
+              <p className="mt-1 text-xs text-destructive">
+                Is pincode par delivery nahi hoti. Doosra pincode daalein ya shop ko call karein.
+              </p>
+            )}
+            {quote?.deliverable && quote.manual && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Is pincode ke liye charge dukaan ke default rate se lagaya gaya hai. Pata
+                Chandausi ke andar likh dein, rider usi par aayega.
+              </p>
+            )}
+            {quote?.deliverable && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {quote.zoneName}
+                {quote.etaMinutes ? ` · ~${quote.etaMinutes} min` : ""} · Delivery{" "}
+                {formatPrice(Number(quote.fee ?? 0))}
+              </p>
+            )}
+          </div>
+          <div>
+            <Label htmlFor="d-note">Note (optional)</Label>
+            <Input
+              id="d-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={200}
+              placeholder="Jaise: tez mirch nahi"
+            />
+          </div>
+        </section>
+
+        {data.payments?.online && (
+          <fieldset className="mt-6">
+            <legend className="mb-2 text-sm font-medium">Payment kaise karein?</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(
+                [
+                  ["CASH", "Cash on delivery", "Rider ko dein"],
+                  ["ONLINE", "Online (UPI / card)", "Dukaan accept kare, tab pay karein"],
+                ] as const
+              ).map(([v, label, desc]) => (
+                <label
+                  key={v}
+                  className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 px-3 py-4 text-center transition-colors ${
+                    payChoice === v ? "border-primary bg-primary/10" : "border-border bg-card"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="d-pay"
+                    className="sr-only"
+                    checked={payChoice === v}
+                    onChange={() => setPayChoice(v)}
+                  />
+                  <span className={`text-sm ${payChoice === v ? "font-semibold" : "text-muted-foreground"}`}>{label}</span>
+                  <span className="text-xs text-muted-foreground">{desc}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {belowMinimum && (
+          <p className="mt-4 text-sm text-destructive">
+            Minimum order {formatPrice(Number(quote?.minOrderAmount ?? 0))} hai. Thoda aur add karein.
+          </p>
+        )}
+        {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+
+        <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
+          <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
+            <div className="text-sm">
+              <p className="font-semibold">{formatPrice(grandTotal)}</p>
+              <p className="text-xs text-muted-foreground">
+                {cartCount} item{cartCount === 1 ? "" : "s"}
+                {deliveryFee > 0 ? ` · delivery ${formatPrice(deliveryFee)}` : ""}
+              </p>
+            </div>
+            <Button className="h-11 px-5" disabled={!canPlace} onClick={() => void placeOrder()}>
+              {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : "Order confirm karein"}
+            </Button>
+          </div>
         </div>
       </main>
     );
@@ -687,110 +868,12 @@ export default function DeliveryMenuPage() {
             ))}
           </div>
         )}
+        {belowMinimum && (
+          <p className="mt-3 text-sm text-destructive">
+            Minimum order {formatPrice(Number(quote?.minOrderAmount ?? 0))} hai. Thoda aur add karein.
+          </p>
+        )}
       </section>
-
-      <section className="mt-6 space-y-3">
-        <h2 className="text-base font-semibold">Delivery details</h2>
-        <div>
-          <Label htmlFor="d-name">Naam</Label>
-          <Input id="d-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} maxLength={60} />
-        </div>
-        <div>
-          <Label htmlFor="d-phone">Mobile number</Label>
-          <Input
-            id="d-phone"
-            inputMode="numeric"
-            value={guestPhone}
-            onChange={(e) => setGuestPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-          />
-        </div>
-        <div>
-          <Label htmlFor="d-address">Address</Label>
-          <Input
-            id="d-address"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            maxLength={300}
-            placeholder="Ghar / dukaan ka pata"
-          />
-        </div>
-        <div>
-          <Label htmlFor="d-pin">Pincode (optional)</Label>
-          <Input
-            id="d-pin"
-            inputMode="numeric"
-            value={pincode}
-            onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          />
-          {quoting && <p className="mt-1 text-xs text-muted-foreground">Checking…</p>}
-          {outsideZone && (
-            <p className="mt-1 text-xs text-destructive">
-              Is pincode par delivery nahi hoti. Doosra pincode daalein ya shop ko call karein.
-            </p>
-          )}
-          {quote?.deliverable && quote.manual && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Is pincode ke liye charge dukaan ke default rate se lagaya gaya hai. Pata
-              Chandausi ke andar likh dein, rider usi par aayega.
-            </p>
-          )}
-          {quote?.deliverable && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {quote.zoneName}
-              {quote.etaMinutes ? ` · ~${quote.etaMinutes} min` : ""} · Delivery{" "}
-              {formatPrice(Number(quote.fee ?? 0))}
-            </p>
-          )}
-        </div>
-        <div>
-          <Label htmlFor="d-note">Note (optional)</Label>
-          <Input
-            id="d-note"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={200}
-            placeholder="Jaise: tez mirch nahi"
-          />
-        </div>
-      </section>
-
-      {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
-      {data.payments?.online && (
-        <fieldset className="mt-6">
-          <legend className="mb-2 text-sm font-medium">Payment kaise karein?</legend>
-          <div className="grid grid-cols-2 gap-3">
-            {(
-              [
-                ["CASH", "Cash on delivery", "Rider ko dein"],
-                ["ONLINE", "Online (UPI / card)", "Dukaan accept kare, tab pay karein"],
-              ] as const
-            ).map(([v, label, desc]) => (
-              <label
-                key={v}
-                className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 px-3 py-4 text-center transition-colors ${
-                  payChoice === v ? "border-primary bg-primary/10" : "border-border bg-card"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="d-pay"
-                  className="sr-only"
-                  checked={payChoice === v}
-                  onChange={() => setPayChoice(v)}
-                />
-                <span className={`text-sm ${payChoice === v ? "font-semibold" : "text-muted-foreground"}`}>{label}</span>
-                <span className="text-xs text-muted-foreground">{desc}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-
-      {belowMinimum && (
-        <p className="mt-4 text-sm text-destructive">
-          Minimum order {formatPrice(Number(quote?.minOrderAmount ?? 0))} hai.
-        </p>
-      )}
 
       <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 backdrop-blur">
         <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
@@ -801,8 +884,8 @@ export default function DeliveryMenuPage() {
               {deliveryFee > 0 ? ` · delivery ${formatPrice(deliveryFee)}` : ""}
             </p>
           </div>
-          <Button className="h-11 px-5" disabled={!canPlace} onClick={() => void placeOrder()}>
-            {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : (data.payments?.online && payChoice === "ONLINE" ? "Order karein — online payment" : "Cash on delivery — order karein")}
+          <Button className="h-11 px-5" disabled={cart.length === 0} onClick={() => setStep("details")}>
+            Order karein
           </Button>
         </div>
       </div>
