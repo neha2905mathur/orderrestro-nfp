@@ -227,10 +227,14 @@ export const publicDeliveryOrderSchema = z.object({
     .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number"),
   delivery: z.object({
     address: z.string().trim().min(5, "Please enter your address").max(300),
+    // Optional: a guest outside the shop's zones (a Chandausi address typed by
+    // hand) orders without one, and the page quotes the shop's default rate.
     pincode: z
       .string()
       .trim()
-      .regex(/^\d{6}$/, "Enter a valid 6-digit pincode"),
+      .max(12)
+      .optional()
+      .refine((v) => !v || /^\d{6}$/.test(v), "Enter a valid 6-digit pincode"),
     // Where the guest asked to be met: a shared GPS fix and/or a named place.
     lat: z.number().min(-90).max(90).optional(),
     lng: z.number().min(-180).max(180).optional(),

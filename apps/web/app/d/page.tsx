@@ -55,6 +55,9 @@ interface DeliveryMenu {
 
 interface Quote {
   deliverable: boolean;
+  // True when the pincode was blank or outside every zone: the shop's default
+  // rate applies and the rider follows the typed address.
+  manual?: boolean;
   zoneName?: string;
   fee?: number;
   minOrderAmount?: number;
@@ -186,7 +189,9 @@ export default function DeliveryMenuPage() {
   const { data: quote, isFetching: quoting } = useQuery({
     queryKey: ["public-delivery-quote", pincode],
     queryFn: () => api.get<Quote>(`/public/delivery/quote?pincode=${encodeURIComponent(pincode)}`),
-    enabled: /^\d{6}$/.test(pincode),
+    // Asked even with no pincode: the shop then quotes its default rate, so a
+    // Chandausi address typed by hand is never blocked.
+    enabled: pincode.length === 0 || /^\d{6}$/.test(pincode),
     retry: false,
   });
 
@@ -205,7 +210,6 @@ export default function DeliveryMenuPage() {
     guestName.trim().length > 0 &&
     /^[6-9]\d{9}$/.test(guestPhone) &&
     address.trim().length >= 5 &&
-    /^\d{6}$/.test(pincode) &&
     !outsideZone &&
     !belowMinimum &&
     !placing;
@@ -630,7 +634,7 @@ export default function DeliveryMenuPage() {
           />
         </div>
         <div>
-          <Label htmlFor="d-pin">Pincode</Label>
+          <Label htmlFor="d-pin">Pincode (optional)</Label>
           <Input
             id="d-pin"
             inputMode="numeric"
@@ -641,6 +645,12 @@ export default function DeliveryMenuPage() {
           {outsideZone && (
             <p className="mt-1 text-xs text-destructive">
               Is pincode par delivery nahi hoti. Doosra pincode daalein ya shop ko call karein.
+            </p>
+          )}
+          {quote?.deliverable && quote.manual && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Is pincode ke liye charge dukaan ke default rate se lagaya gaya hai. Pata
+              Chandausi ke andar likh dein, rider usi par aayega.
             </p>
           )}
           {quote?.deliverable && (

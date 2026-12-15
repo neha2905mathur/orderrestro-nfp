@@ -69,13 +69,49 @@ export class PublicDeliveryService {
     };
   }
 
-  async quote(pincode: string) {
+  /**
+   * What the guest pays to get this order delivered. A pincode inside one of
+   * the shop's zones gets that zone's fee, minimum and ETA. No pincode, or one
+   * outside every zone (a Chandausi address typed by hand), is still taken:
+   * the shop's own default zone rate applies and `manual` tells the page to
+   * say so. A pincode never blocks an order.
+   */
+  async quote(pincode?: string) {
     const branch = await this.resolveBranch();
     const clean = (pincode ?? '').trim();
-    if (!/^\d{6}$/.test(clean)) {
+    if (clean && !/^\d{6}$/.test(clean)) {
       throw new BadRequestException('Enter a valid 6-digit pincode');
     }
-    return this.delivery.quote(branch.id, clean);
+    const zones = await this.prisma.deliveryZone.count({
+      where: { branchId: branch.id, isActive: true },
+    });
+    if (zones === 0) {
+      // No zones defined: delivery is free and no pincode is checked.
+      return {
+        deliverable: true as const,
+        manual: true,
+        zoneName: null as string | null,
+        fee: 0,
+        minOrderAmount: 0,
+        etaMinutes: null as number | null,
+      };
+    }
+    if (clean) {
+      const quoted = await this.delivery.quote(branch.id, clean);
+      if (quoted.deliverable) return { ...quoted, manual: false };
+    }
+    const fallback = await this.prisma.deliveryZone.findFirst({
+      where: { branchId: branch.id, isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      deliverable: true as const,
+      manual: true,
+      zoneName: fallback?.name ?? null,
+      fee: Number(fallback?.fee ?? 0),
+      minOrderAmount: Number(fallback?.minOrderAmount ?? 0),
+      etaMinutes: fallback?.etaMinutes ?? null,
+    };
   }
 
   async createOrder(dto: PublicDeliveryOrderDto) {
@@ -88,21 +124,11 @@ export class PublicDeliveryService {
       if (existing) return this.present(existing, branch.restaurant.currency);
     }
 
-    const zones = await this.prisma.deliveryZone.count({
-      where: { branchId: branch.id, isActive: true },
-    });
-    // With zones configured a pincode outside all of them is refused up front:
-    // such an order would sit unassigned for ever with no rider able to take it.
-    let minOrderAmount = 0;
-    if (zones > 0) {
-      const quote = await this.delivery.quote(branch.id, dto.delivery.pincode);
-      if (!quote.deliverable) {
-        throw new BadRequestException(
-          'We do not deliver to this pincode yet',
-        );
-      }
-      minOrderAmount = quote.minOrderAmount;
-    }
+    // The pincode never blocks an order: inside a zone it decides the fee, the
+    // minimum and the ETA; outside one (or left blank) the shop's default rate
+    // applies and the address is what the rider follows.
+    const quote = await this.quote(dto.delivery.pincode);
+    const minOrderAmount = Number(quote.minOrderAmount ?? 0);
 
     await this.assertAvailable(branch.id, dto.items);
     const createdById = await this.resolveActor(branch.id);
@@ -141,6 +167,10 @@ export class PublicDeliveryService {
             // A person always accepts an online order first; the kitchen only
             // sees a ticket once it is accepted.
             requireAcceptance: true,
+            // A pincode outside the shop's zones (or left blank) is taken at
+            // the quoted default rate instead of being refused.
+            allowOutOfZoneDelivery: quote.manual,
+            deliveryFee: quote.manual ? Number(quote.fee ?? 0) : undefined,
             clientRequestId: dto.idempotencyKey,
             minOrderAmount: minOrderAmount > 0 ? minOrderAmount : undefined,
           },

@@ -281,6 +281,14 @@ export class OrdersService {
       /** Table self-ordering: how the guest will pay, and whether the kitchen waits for an online payment. */
       payIntent?: 'CASH' | 'ONLINE';
       heldForPayment?: boolean;
+      /**
+       * A public storefront order whose pincode is outside every zone (the
+       * guest wrote a Chandausi address by hand). The order is still taken
+       * instead of being refused; the caller passes the fee it quoted.
+       */
+      allowOutOfZoneDelivery?: boolean;
+      /** Fee the caller quoted for such an order, in the branch currency. */
+      deliveryFee?: number;
     } = {},
   ) {
     const channel = options.channel ?? 'STAFF';
@@ -448,20 +456,27 @@ export class OrdersService {
           },
         });
         if (!zone) {
-          throw new BadRequestException(
-            'Sorry, we do not deliver to that pincode',
+          if (!options.allowOutOfZoneDelivery) {
+            throw new BadRequestException(
+              'Sorry, we do not deliver to that pincode',
+            );
+          }
+        } else {
+          if (totals.subtotal < Number(zone.minOrderAmount)) {
+            throw new BadRequestException(
+              `Minimum order for ${zone.name} is ${moneyFormatter(currency).format(Number(zone.minOrderAmount))}`,
+            );
+          }
+          delivery.deliveryZoneId = zone.id;
+          delivery.deliveryFee = zone.fee;
+          delivery.deliveryEtaAt = new Date(
+            Date.now() + zone.etaMinutes * 60_000,
           );
         }
-        if (totals.subtotal < Number(zone.minOrderAmount)) {
-          throw new BadRequestException(
-            `Minimum order for ${zone.name} is ${moneyFormatter(currency).format(Number(zone.minOrderAmount))}`,
-          );
-        }
-        delivery.deliveryZoneId = zone.id;
-        delivery.deliveryFee = zone.fee;
-        delivery.deliveryEtaAt = new Date(
-          Date.now() + zone.etaMinutes * 60_000,
-        );
+      }
+      // An out-of-zone storefront order still carries the fee the page quoted.
+      if (options.deliveryFee != null) {
+        delivery.deliveryFee = options.deliveryFee;
       }
     }
     let scheduledFor: Date | undefined;
