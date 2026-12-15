@@ -8,7 +8,7 @@
 // The page only previews prices; the server recomputes the bill, the tax and
 // the delivery fee from the live menu and the shop's zones.
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -91,6 +91,12 @@ interface CartLine {
 const GREEN_ACCENT =
   "[--primary:#16A34A] [--primary-hover:#15803D] dark:[--primary:#22C55E] dark:[--primary-hover:#16A34A]";
 
+// The table-QR flow asks the guest for a name and a mobile number once and then
+// shows the menu. The GharTak card leads to this page, so it asks the same two
+// things first and remembers them for the visit.
+const GUEST_NAME_KEY = "d-guest-name";
+const GUEST_PHONE_KEY = "d-guest-phone";
+
 export default function DeliveryMenuPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [guestName, setGuestName] = useState("");
@@ -104,6 +110,10 @@ export default function DeliveryMenuPage() {
   // The key this basket was submitted with: it is what lets the page read the
   // order's own state back without any account.
   const [placedKey, setPlacedKey] = useState<string | null>(null);
+  // The gate's own inputs, before they are accepted.
+  const [nameDraft, setNameDraft] = useState("");
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
   // One key per basket, kept across retries: a double tap or a dropped
   // connection must never send the kitchen a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -117,6 +127,40 @@ export default function DeliveryMenuPage() {
 
   const formatPrice = (amount: number | string) =>
     formatCurrency(amount, data?.currency, "en-IN");
+
+  // Same as the table QR: a returning guest in the same tab is not asked again.
+  useEffect(() => {
+    try {
+      const savedName = sessionStorage.getItem(GUEST_NAME_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (savedName) setGuestName(savedName);
+      const savedPhone = sessionStorage.getItem(GUEST_PHONE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (savedPhone) setGuestPhone(savedPhone);
+    } catch {
+      // Storage can be blocked (private mode / embedded webview); the menu
+      // still works with in-memory state only.
+    }
+  }, []);
+
+  const confirmGuest = () => {
+    const trimmed = nameDraft.trim();
+    const phone = phoneDraft.replace(/\D/g, "").replace(/^91(?=[6-9]\d{9}$)/, "");
+    if (!trimmed) return;
+    if (!/^[6-9]\d{9}$/.test(phone)) {
+      setPhoneError(true);
+      return;
+    }
+    setPhoneError(false);
+    try {
+      sessionStorage.setItem(GUEST_NAME_KEY, trimmed);
+      sessionStorage.setItem(GUEST_PHONE_KEY, phone);
+    } catch {
+      // Keep the details for this visit even when persistence is unavailable.
+    }
+    setGuestName(trimmed);
+    setGuestPhone(phone);
+  };
 
   // A dish that needs options chosen (a required modifier group) or is paused
   // cannot be ordered from this page yet: the server would reject the line,
@@ -279,6 +323,84 @@ export default function DeliveryMenuPage() {
         <p className="mt-2 text-sm text-muted-foreground">
           Please try again in a minute, or call the shop.
         </p>
+      </main>
+    );
+  }
+
+  if (!guestName || !guestPhone) {
+    return (
+      <main
+        className={`mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center gap-4 px-6 text-center ${GREEN_ACCENT}`}
+      >
+        {data.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={data.logoUrl}
+            alt=""
+            className="h-16 w-16 rounded-2xl object-cover shadow-md"
+          />
+        ) : (
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <ShoppingBag className="h-7 w-7" />
+          </div>
+        )}
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {data.restaurantName}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">Home delivery</p>
+        </div>
+        <form
+          className="flex w-full max-w-xs flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            confirmGuest();
+          }}
+        >
+          <div className="flex flex-col gap-2 text-left">
+            <Label htmlFor="d-guest-name">What&apos;s your name?</Label>
+            <Input
+              id="d-guest-name"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              placeholder="e.g. Priya"
+              autoFocus
+              maxLength={60}
+            />
+          </div>
+          <div className="flex flex-col gap-2 text-left">
+            <Label htmlFor="d-guest-phone">Your mobile number</Label>
+            <Input
+              id="d-guest-phone"
+              value={phoneDraft}
+              onChange={(e) => {
+                setPhoneDraft(e.target.value);
+                setPhoneError(false);
+              }}
+              placeholder="98765 43210"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              maxLength={12}
+              aria-invalid={phoneError}
+            />
+            {phoneError && (
+              <p role="alert" className="text-sm text-destructive">
+                Please enter a valid 10-digit mobile number
+              </p>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Your number is used only for your order and occasional offers. No
+            spam.
+          </p>
+          <Button
+            type="submit"
+            className="h-11"
+            disabled={!nameDraft.trim() || !phoneDraft.trim()}
+          >
+            Continue to menu
+          </Button>
+        </form>
       </main>
     );
   }
