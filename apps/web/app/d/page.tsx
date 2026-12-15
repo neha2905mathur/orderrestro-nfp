@@ -50,6 +50,7 @@ interface DeliveryMenu {
   currency: string;
   taxMode: "INCLUSIVE" | "EXCLUSIVE";
   delivery: { zonesConfigured: boolean };
+  payments?: { cash: boolean; online: boolean };
   categories: MenuCategory[];
 }
 
@@ -70,6 +71,7 @@ interface PlacedOrder {
   // A storefront order always needs the shop's yes, so the confirmation screen
   // shows the real state instead of promising a delivery up front.
   acceptance: "NOT_REQUIRED" | "PENDING" | "ACCEPTED" | "REJECTED";
+  payIntent?: "CASH" | "ONLINE";
   status: string;
   reason: string | null;
   currency: string;
@@ -99,6 +101,8 @@ const GREEN_ACCENT =
 // things first and remembers them for the visit.
 const GUEST_NAME_KEY = "d-guest-name";
 const GUEST_PHONE_KEY = "d-guest-phone";
+// The order just placed survives the trip to the payment page and back.
+const PLACED_KEY = "d-placed-order";
 
 export default function DeliveryMenuPage() {
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -117,6 +121,9 @@ export default function DeliveryMenuPage() {
   const [nameDraft, setNameDraft] = useState("");
   const [phoneDraft, setPhoneDraft] = useState("");
   const [phoneError, setPhoneError] = useState(false);
+  const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
+  const [payBusy, setPayBusy] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   // One key per basket, kept across retries: a double tap or a dropped
   // connection must never send the kitchen a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -140,6 +147,13 @@ export default function DeliveryMenuPage() {
       const savedPhone = sessionStorage.getItem(GUEST_PHONE_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       if (savedPhone) setGuestPhone(savedPhone);
+      const savedOrder = sessionStorage.getItem(PLACED_KEY);
+      if (savedOrder) {
+        const o = JSON.parse(savedOrder) as { order: PlacedOrder; key: string };
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setPlaced(o.order);
+        setPlacedKey(o.key);
+      }
     } catch {
       // Storage can be blocked (private mode / embedded webview); the menu
       // still works with in-memory state only.
@@ -254,6 +268,7 @@ export default function DeliveryMenuPage() {
       guestPhone: guestPhone.trim(),
       delivery: { address: address.trim(), pincode: pincode.trim() },
       ...(note.trim() ? { note: note.trim() } : {}),
+      payment: data?.payments?.online ? payChoice : "CASH",
       items: cart.map((l) => ({
         menuItemId: l.menuItemId,
         quantity: l.quantity,
@@ -275,6 +290,11 @@ export default function DeliveryMenuPage() {
       setPlacedKey(key);
       setPlaced(order);
       setCart([]);
+      try {
+        sessionStorage.setItem(PLACED_KEY, JSON.stringify({ order, key }));
+      } catch {
+        // Storage blocked: the page still works for this visit.
+      }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Order could not be placed. Please try again.");
     } finally {
@@ -295,9 +315,15 @@ export default function DeliveryMenuPage() {
         reason: string | null;
         totalAmount: string;
         etaMinutes: number | null;
+        payIntent?: "CASH" | "ONLINE";
+        paid?: boolean;
       }>(`/public/delivery/order/${placed!.id}?key=${encodeURIComponent(placedKey!)}`),
-    enabled: !!placed && !!placedKey && placed.acceptance === "PENDING",
-    refetchInterval: 5000,
+    enabled:
+      !!placed &&
+      !!placedKey &&
+      (placed.acceptance === "PENDING" || placed.payIntent === "ONLINE"),
+    refetchInterval: (query) =>
+      query.state.data?.paid ? false : 5000,
     retry: false,
   });
   const acceptance = liveOrder?.acceptance ?? placed?.acceptance;
@@ -305,6 +331,27 @@ export default function DeliveryMenuPage() {
   const declinedReason = liveOrder?.reason ?? placed?.reason ?? null;
   const isDeclined = acceptance === "REJECTED" || orderStatus === "CANCELLED";
   const isAccepted = acceptance === "ACCEPTED";
+  const isOnline = (liveOrder?.payIntent ?? placed?.payIntent) === "ONLINE";
+  const isPaid = !!liveOrder?.paid;
+  // Pay on the phone: asked for only once the shop has said yes.
+  const mustPayNow = isOnline && isAccepted && !isPaid && !isDeclined;
+
+  const payNow = async () => {
+    if (!placed || !placedKey) return;
+    setPayBusy(true);
+    setPayError(null);
+    try {
+      const r = await api.post<{ checkoutUrl: string | null }>(
+        `/public/delivery/order/${placed.id}/pay-online`,
+        { key: placedKey, origin: window.location.origin },
+      );
+      if (!r.checkoutUrl) throw new Error("no link");
+      window.location.href = r.checkoutUrl;
+    } catch (e) {
+      setPayError(e instanceof ApiError ? e.message : "Payment page nahi khul paya. Dobara try karein.");
+      setPayBusy(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -426,12 +473,31 @@ export default function DeliveryMenuPage() {
                 {declinedReason ? ` — ${declinedReason}` : ""}.
               </p>
               <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-sm">
-                Koi paisa nahi kata — cash on delivery thi, aur rider nahi nikla.
+                {isOnline
+                  ? "Koi paisa nahi kata — payment accept hone ke baad hi mangi jaati hai."
+                  : "Koi paisa nahi kata — cash on delivery thi, aur rider nahi nikla."}
               </p>
+            </>
+          ) : mustPayNow ? (
+            <>
+              <p className="text-sm font-medium text-primary">
+                Dukaan ne order accept kar liya — ab payment karein
+              </p>
+              <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
+              <Button className="mt-4 h-11 w-full" disabled={payBusy} onClick={() => void payNow()}>
+                {payBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  `Ab pay karein — ${formatPrice(liveOrder?.totalAmount ?? placed.totalAmount)}`
+                )}
+              </Button>
+              {payError && <p className="mt-2 text-sm text-destructive">{payError}</p>}
             </>
           ) : isAccepted ? (
             <>
-              <p className="text-sm font-medium text-primary">Order confirm ho gaya</p>
+              <p className="text-sm font-medium text-primary">
+                {isOnline && isPaid ? "Payment mil gaya — order confirm ho gaya" : "Order confirm ho gaya"}
+              </p>
               <p className="mt-2 text-3xl font-bold">{placed.orderNumber}</p>
               <p className="mt-2 text-sm text-muted-foreground">
                 {liveOrder?.etaMinutes ?? placed.etaMinutes
@@ -470,9 +536,19 @@ export default function DeliveryMenuPage() {
             </div>
           </div>
 
-          {!isDeclined && (
+          {!isDeclined && !isOnline && (
             <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
               Cash on delivery — rider ko {formatPrice(liveOrder?.totalAmount ?? placed.totalAmount)} dena hai.
+            </p>
+          )}
+          {!isDeclined && isOnline && !isPaid && !isAccepted && (
+            <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
+              Online payment — dukaan accept kare, tab yahin pay karne ka button aayega.
+            </p>
+          )}
+          {!isDeclined && isOnline && isPaid && (
+            <p className="mt-5 rounded-xl bg-muted px-3 py-2 text-sm">
+              Online payment ho chuka hai — rider ko kuch dena nahi hai.
             </p>
           )}
 
@@ -481,6 +557,11 @@ export default function DeliveryMenuPage() {
             onClick={() => {
               setPlaced(null);
               setPlacedKey(null);
+              try {
+                sessionStorage.removeItem(PLACED_KEY);
+              } catch {
+                // nothing to clear
+              }
             }}
           >
             {isDeclined ? "Menu par wapas" : "Aur order karein"}
@@ -674,6 +755,37 @@ export default function DeliveryMenuPage() {
       </section>
 
       {error && <p className="mt-4 text-sm text-destructive">{error}</p>}
+      {data.payments?.online && (
+        <fieldset className="mt-6">
+          <legend className="mb-2 text-sm font-medium">Payment kaise karein?</legend>
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                ["CASH", "Cash on delivery", "Rider ko dein"],
+                ["ONLINE", "Online (UPI / card)", "Dukaan accept kare, tab pay karein"],
+              ] as const
+            ).map(([v, label, desc]) => (
+              <label
+                key={v}
+                className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 px-3 py-4 text-center transition-colors ${
+                  payChoice === v ? "border-primary bg-primary/10" : "border-border bg-card"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="d-pay"
+                  className="sr-only"
+                  checked={payChoice === v}
+                  onChange={() => setPayChoice(v)}
+                />
+                <span className={`text-sm ${payChoice === v ? "font-semibold" : "text-muted-foreground"}`}>{label}</span>
+                <span className="text-xs text-muted-foreground">{desc}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       {belowMinimum && (
         <p className="mt-4 text-sm text-destructive">
           Minimum order {formatPrice(Number(quote?.minOrderAmount ?? 0))} hai.
@@ -690,7 +802,7 @@ export default function DeliveryMenuPage() {
             </p>
           </div>
           <Button className="h-11 px-5" disabled={!canPlace} onClick={() => void placeOrder()}>
-            {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cash on delivery — order karein"}
+            {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : (data.payments?.online && payChoice === "ONLINE" ? "Order karein — online payment" : "Cash on delivery — order karein")}
           </Button>
         </div>
       </div>

@@ -42,4 +42,19 @@ export class PublicDeliveryController {
   createOrder(@Body() body: unknown) {
     return this.delivery.createOrder(body as PublicDeliveryOrderDto);
   }
+
+  // Starts the guest's online payment once the shop has accepted. Needs the
+  // order's own key; the amount is always the server's bill.
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  @Post('order/:id/pay-online')
+  payOnline(
+    @Param('id') id: string,
+    @Body() body: { key?: string; origin?: string },
+  ) {
+    return this.delivery.payOnline(
+      id,
+      typeof body?.key === 'string' ? body.key : '',
+      typeof body?.origin === 'string' ? body.origin : undefined,
+    );
+  }
 }

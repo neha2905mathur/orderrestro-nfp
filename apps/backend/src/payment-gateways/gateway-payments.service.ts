@@ -1057,10 +1057,12 @@ export class GatewayPaymentsService {
     if (p.orderId) {
       const order = await this.prisma.order.findUnique({
         where: { id: p.orderId },
-        select: { table: { select: { qrToken: true } } },
+        select: { type: true, table: { select: { qrToken: true } } },
       });
       if (order?.table?.qrToken)
         orderUrl = `${this.baseUrl()}/order/${order.table.qrToken}`;
+      // A delivery storefront order has no table: send the guest back to /d.
+      else if (order?.type === 'DELIVERY') orderUrl = `${this.baseUrl()}/d`;
     }
     return { status: p.status, test: p.mode === 'TEST', orderUrl };
   }

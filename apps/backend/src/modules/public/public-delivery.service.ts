@@ -12,6 +12,8 @@ import { round2 } from '../orders/pricing';
 import { DeliveryService } from '../delivery/delivery.service';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
+import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
+import { PaymentGatewaysService } from '../../payment-gateways/payment-gateways.service';
 
 const MAX_ORDER_ATTEMPTS = 3;
 
@@ -34,6 +36,8 @@ export class PublicDeliveryService {
     private readonly ordersService: OrdersService,
     private readonly publicMenu: PublicMenuService,
     private readonly delivery: DeliveryService,
+    private readonly gateways: PaymentGatewaysService,
+    private readonly gatewayPayments: GatewayPaymentsService,
   ) {}
 
   private async resolveBranch() {
@@ -65,6 +69,11 @@ export class PublicDeliveryService {
       // Without zones the shop still takes delivery orders; the fee is simply
       // zero and no pincode is refused.
       delivery: { zonesConfigured: zones > 0 },
+      // Paying on the phone only when a gateway is switched on.
+      payments: {
+        cash: true,
+        online: !!(await this.gateways.active(branch.restaurantId)),
+      },
       categories: categories.filter((c) => c.items.length > 0),
     };
   }
@@ -130,6 +139,14 @@ export class PublicDeliveryService {
     const quote = await this.quote(dto.delivery.pincode);
     const minOrderAmount = Number(quote.minOrderAmount ?? 0);
 
+    const payment = dto.payment ?? 'CASH';
+    if (
+      payment === 'ONLINE' &&
+      !(await this.gateways.active(branch.restaurantId))
+    ) {
+      throw new BadRequestException('Online payment is not available right now');
+    }
+
     await this.assertAvailable(branch.id, dto.items);
     const createdById = await this.resolveActor(branch.id);
 
@@ -167,6 +184,9 @@ export class PublicDeliveryService {
             // A person always accepts an online order first; the kitchen only
             // sees a ticket once it is accepted.
             requireAcceptance: true,
+            // ONLINE only records how the guest means to pay; the money is
+            // asked for after the shop accepts (see payOnline).
+            payIntent: payment,
             // A pincode outside the shop's zones (or left blank) is taken at
             // the quoted default rate instead of being refused.
             allowOutOfZoneDelivery: quote.manual,
@@ -260,10 +280,15 @@ export class PublicDeliveryService {
         totalAmount: true,
         deliveryFee: true,
         deliveryEtaAt: true,
+        payIntent: true,
+        payments: { select: { amount: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
     return {
+      payIntent: order.payIntent ?? 'CASH',
+      // True once money has landed (gateway payments are recorded as payments).
+      paid: order.status === 'PAID' || order.payments.length > 0,
       orderNumber: order.orderNumber,
       acceptance: order.acceptance,
       status: order.status,
@@ -281,12 +306,60 @@ export class PublicDeliveryService {
     };
   }
 
+  /**
+   * Starts (or resumes) the guest's online payment for an order they placed
+   * from this page. Only after the shop has accepted it, only for an order
+   * placed as ONLINE, and the amount is the server's own bill: nothing the
+   * phone sends can change what is charged.
+   */
+  async payOnline(orderId: string, key: string, origin?: string) {
+    const branch = await this.resolveBranch();
+    if (!orderId || !key || key.length < 8) {
+      throw new NotFoundException('Order not found');
+    }
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId: branch.id, clientRequestId: key },
+      select: {
+        id: true,
+        branchId: true,
+        createdById: true,
+        payIntent: true,
+        acceptance: true,
+        status: true,
+        guestName: true,
+        guestPhone: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.payIntent !== 'ONLINE') {
+      throw new BadRequestException('This order was not placed for online payment');
+    }
+    if (order.acceptance === 'PENDING') {
+      throw new BadRequestException('Pay after the shop accepts your order');
+    }
+    if (order.acceptance === 'REJECTED' || order.status === 'CANCELLED') {
+      throw new BadRequestException('This order was not accepted');
+    }
+    return this.gatewayPayments.create(
+      branch.restaurantId,
+      order.branchId,
+      order.id,
+      order.createdById,
+      {
+        origin: origin?.slice(0, 200),
+        customerName: order.guestName ?? undefined,
+        customerPhone: order.guestPhone ?? undefined,
+      },
+    );
+  }
+
   private present(
     order: {
       id: string;
       orderNumber: string;
       createdAt: Date;
       acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' | 'REJECTED';
+      payIntent?: string | null;
       status: string;
       cancelReason: string | null;
       subtotal: Prisma.Decimal;
@@ -309,6 +382,7 @@ export class PublicDeliveryService {
       // A storefront order always needs a human yes, so the page shows
       // "waiting" first and only claims success once it is ACCEPTED.
       acceptance: order.acceptance,
+      payIntent: order.payIntent ?? 'CASH',
       status: order.status,
       reason: order.cancelReason ?? null,
       currency,

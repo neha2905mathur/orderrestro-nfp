@@ -241,6 +241,9 @@ export const publicDeliveryOrderSchema = z.object({
     place: z.string().trim().max(200).optional(),
   }),
   note: z.string().trim().max(200).optional(),
+  // CASH (default): the rider collects. ONLINE: the guest pays on the gateway
+  // page once the shop has accepted the order.
+  payment: z.enum(["CASH", "ONLINE"]).optional(),
   items: z.array(publicCartItemSchema).min(1).max(50),
   // Made by the phone for this basket and reused on every retry, so a double
   // tap or a dropped connection can never create a second order.
