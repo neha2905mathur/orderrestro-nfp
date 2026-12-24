@@ -920,10 +920,18 @@ export class OrdersService {
     });
     this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     try {
+      // Say WHAT to cook, not just which order: this alert is the one a cook
+      // reads on a locked phone with the kitchen screen across the room.
+      const where = order.table
+        ? `Table ${order.table.number}`
+        : order.type.replace('_', ' ');
+      const items = order.items
+        .map((i) => `${i.quantity}x ${i.nameSnapshot}`)
+        .join(', ');
       await this.notifications.notifyByPermission(branchId, 'kds.manage', {
         type: 'order.new',
-        title: 'New table order (paid)',
-        body: `Order ${order.orderNumber}`,
+        title: 'New paid order — send to kitchen',
+        body: `Order ${order.orderNumber} · ${where} · ${items}`,
         entity: 'Order',
         entityId: orderId,
       });
