@@ -28,16 +28,25 @@ export function LiveStatus() {
       )}
       <div className="flex flex-wrap items-center gap-2">
         {!muted && !unlocked && (
-          <Button
-            type="button"
-            className="h-11"
-            onClick={() => {
-              void unlockAudio().then((ok) => ok && playNotificationFeedback());
-            }}
-          >
-            <Volume2 className="h-4 w-4" aria-hidden />
-            {t("Tap to turn on new-ticket sound")}
-          </Button>
+          // A kitchen screen is usually opened once and never touched, so the
+          // browser keeps it silent. This has to be impossible to miss: a big
+          // red strip, not a small chip.
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-3">
+            <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <VolumeX className="h-5 w-5 shrink-0 text-destructive" aria-hidden />
+              {t("New-ticket sound is OFF on this screen — tap the button once to turn it on")}
+            </p>
+            <Button
+              type="button"
+              className="h-11"
+              onClick={() => {
+                void unlockAudio().then((ok) => ok && playNotificationFeedback());
+              }}
+            >
+              <Volume2 className="h-4 w-4" aria-hidden />
+              {t("Turn on sound")}
+            </Button>
+          </div>
         )}
         <Button
           type="button"
