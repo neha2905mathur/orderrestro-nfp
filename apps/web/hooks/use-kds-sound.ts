@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { io } from "socket.io-client";
 import { useNotificationMute } from "./use-notification-mute";
 import { playNotificationFeedback } from "@/lib/notification-feedback";
@@ -22,6 +23,7 @@ import { resolveWsUrl } from "@/lib/ws-url";
 // sound at all.
 export function useKdsSound(branchId: string | null) {
   const [muted] = useNotificationMute();
+  const queryClient = useQueryClient();
   const mutedRef = useRef(muted);
   useEffect(() => {
     mutedRef.current = muted;
@@ -34,14 +36,26 @@ export function useKdsSound(branchId: string | null) {
     const chime = () => {
       if (!mutedRef.current) playNotificationFeedback();
     };
+    // A ticket must be on the board the moment it rings: the list used to
+    // wait for its own 20s poll, so a cook who heard the chime looked at a
+    // board that did not show the ticket yet.
+    const refresh = () => {
+      void queryClient.invalidateQueries({ queryKey: ["kds"] });
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+    };
 
-    socket.on("kot.created", chime);
+    socket.on("kot.created", () => {
+      refresh();
+      chime();
+    });
+    socket.on("kot.updated", refresh);
     socket.on("order.created", (payload: { acceptance?: string } | undefined) => {
+      refresh();
       if (payload?.acceptance === "PENDING") chime();
     });
 
     return () => {
       socket.disconnect();
     };
-  }, [branchId]);
+  }, [branchId, queryClient]);
 }
