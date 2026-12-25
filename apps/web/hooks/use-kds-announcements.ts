@@ -91,16 +91,21 @@ export function useKdsAnnouncements(
         id?: string;
         orderNumber?: string;
         acceptance?: string;
+        summary?: string;
       } | undefined) => {
         if (payload?.acceptance !== "PENDING" || !payload.id) return;
         const id = payload.id;
         if (lastIncoming.current === id) return;
         lastIncoming.current = id;
+        // The alert a cook hears from across the room has to say what to make,
+        // not just that some order exists: the server sends the table and the
+        // items along with the event.
+        const line = t("New online order #{number} waiting for a decision", {
+          number: payload.orderNumber ?? id.slice(-6),
+        });
         setAnnouncement((a) => ({
           ...a,
-          assertive: t("New online order #{number} waiting for a decision", {
-            number: payload.orderNumber ?? id.slice(-6),
-          }),
+          assertive: payload.summary ? `${line} - ${payload.summary}` : line,
         }));
       },
     );
