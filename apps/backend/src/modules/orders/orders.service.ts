@@ -896,7 +896,7 @@ export class OrdersService {
   async releaseHeldOrder(branchId: string, orderId: string): Promise<boolean> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
-      include: { items: true },
+      include: { items: true, table: true },
     });
     if (!order || !order.heldForPayment || order.status === 'CANCELLED')
       return false;
