@@ -175,6 +175,25 @@ export class OrdersService {
     return order;
   }
 
+  /**
+   * One line a cook can act on: where the food goes and what to make. Every
+   * kitchen alert uses it, so an alert never says only "order #123" to
+   * someone standing at a stove with their hands full.
+   */
+  private kitchenLine(order: {
+    type: string;
+    table?: { number: string } | null;
+    items: { quantity: number; nameSnapshot: string }[];
+  }): string {
+    const where = order.table
+      ? `Table ${order.table.number}`
+      : order.type.replace('_', ' ');
+    const items = order.items
+      .map((i) => `${i.quantity}x ${i.nameSnapshot}`)
+      .join(', ');
+    return items ? `${where} - ${items}` : where;
+  }
+
   async printerProfile(branchId: string) {
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
@@ -625,14 +644,17 @@ export class OrdersService {
 
     if (options.historical) return this.getOrder(branchId, order.id);
 
+    const full = await this.getOrder(branchId, order.id);
+
     // `acceptance` rides along so a kitchen screen can sound the alert for an
-    // order that is waiting on a yes/no (it has no ticket to announce yet).
+    // order that is waiting on a yes/no (it has no ticket to announce yet);
+    // `summary` carries the table and the items, so the alert that reaches the
+    // kitchen already says what to make.
     this.realtime.emitToBranch(branchId, 'order.created', {
       id: order.id,
       acceptance,
+      summary: this.kitchenLine(full),
     });
-
-    const full = await this.getOrder(branchId, order.id);
 
     // "New order" is targeted by permission, not a hardcoded role — any
     // custom role holding kds.manage (the same key that gates the KDS
@@ -646,8 +668,8 @@ export class OrdersService {
         // Needs a decision: goes to anyone who can accept/cancel orders.
         await this.notifications.notifyByPermission(branchId, 'orders.accept', {
           type: 'order.pending',
-          title: 'New online order — accept?',
-          body: `Order ${full.orderNumber} (${full.type.replace('_', ' ')})${who ? ` — ${who}` : ''} · ${moneyFormatter(currency).format(Number(full.totalAmount))}`,
+          title: 'New online order - accept?',
+          body: `Order ${full.orderNumber}${who ? ` - ${who}` : ''} - ${this.kitchenLine(full)} - ${moneyFormatter(currency).format(Number(full.totalAmount))}`,
           entity: 'Order',
           entityId: full.id,
         });
@@ -655,7 +677,7 @@ export class OrdersService {
         await this.notifications.notifyByPermission(branchId, 'kds.manage', {
           type: 'order.new',
           title: channel === 'ONLINE' ? 'New online order' : 'New order',
-          body: `${full.table ? `Order ${full.orderNumber} — Table ${full.table.number}` : `Order ${full.orderNumber} (${full.type})`} · ${moneyFormatter(currency).format(Number(full.totalAmount))}`,
+          body: `Order ${full.orderNumber} - ${this.kitchenLine(full)} - ${moneyFormatter(currency).format(Number(full.totalAmount))}`,
           entity: 'Order',
           entityId: full.id,
         });
@@ -922,16 +944,10 @@ export class OrdersService {
     try {
       // Say WHAT to cook, not just which order: this alert is the one a cook
       // reads on a locked phone with the kitchen screen across the room.
-      const where = order.table
-        ? `Table ${order.table.number}`
-        : order.type.replace('_', ' ');
-      const items = order.items
-        .map((i) => `${i.quantity}x ${i.nameSnapshot}`)
-        .join(', ');
       await this.notifications.notifyByPermission(branchId, 'kds.manage', {
         type: 'order.new',
-        title: 'New paid order — send to kitchen',
-        body: `Order ${order.orderNumber} · ${where} · ${items}`,
+        title: 'New paid order - send to kitchen',
+        body: `Order ${order.orderNumber} - ${this.kitchenLine(order)}`,
         entity: 'Order',
         entityId: orderId,
       });
@@ -953,7 +969,7 @@ export class OrdersService {
   async acceptOrder(branchId: string, orderId: string, userId: string) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
-      include: { items: true },
+      include: { items: true, table: true },
     });
     if (!order) throw new NotFoundException('Order not found');
     if (order.status !== 'OPEN' || order.acceptance !== 'PENDING') {
@@ -1018,7 +1034,7 @@ export class OrdersService {
         await this.notifications.notifyByPermission(branchId, 'kds.manage', {
           type: 'order.new',
           title: 'New online order',
-          body: `Order ${order.orderNumber} (${order.type.replace('_', ' ')})`,
+          body: `Order ${order.orderNumber} - ${this.kitchenLine(order)}`,
           entity: 'Order',
           entityId: orderId,
         });
