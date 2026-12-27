@@ -1,6 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n/context";
+import {
+  isSessionLost,
+  subscribeSessionLost,
+} from "@/lib/session-lost";
 import { Volume2, VolumeX, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNotificationMute } from "@/hooks/use-notification-mute";
@@ -17,6 +22,43 @@ export function LiveStatus() {
   const state = useRealtimeState();
   const unlocked = useAudioUnlocked();
   const [muted, toggleMute] = useNotificationMute();
+  // A signed-out kitchen screen is worse than a silent one: it looks normal and
+  // shows nothing new. Cover it and say so.
+  const [sessionLost, setSessionLost] = useState(false);
+
+  useEffect(() => {
+    if (isSessionLost()) setSessionLost(true);
+    return subscribeSessionLost(() => {
+      setSessionLost(true);
+      if (unlocked) playNotificationFeedback();
+    });
+  }, [unlocked]);
+
+  if (sessionLost) {
+    return (
+      <div
+        role="alert"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-destructive px-6 text-center text-destructive-foreground"
+      >
+        <VolumeX className="h-12 w-12" aria-hidden />
+        <p className="text-2xl font-semibold sm:text-3xl">
+          {t("Signed out - this kitchen screen is blind")}
+        </p>
+        <p className="max-w-lg text-sm sm:text-base">
+          {t("No new tickets are reaching this screen any more. Sign in again to start them.")}
+        </p>
+        <Button
+          type="button"
+          className="h-14 px-8 text-lg"
+          onClick={() => {
+            window.location.href = "/login";
+          }}
+        >
+          {t("Sign in")}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
