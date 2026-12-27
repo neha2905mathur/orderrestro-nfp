@@ -26,21 +26,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { Auth } from '../common/decorators/auth.decorator';
 import { AuthService } from './auth.service';
 import { TwoFactorService } from './two-factor.service';
-
-const SESSION_COOKIE = 'nodedr_session';
-const COOKIE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
-
-// A `Secure` cookie is silently dropped by every browser on a plain
-// `http://` origin — including the default `http://<lan-ip>:1995` this app
-// is normally reached at. Deriving this from `NODE_ENV === 'production'`
-// (the old behavior) meant every Docker deployment set `Secure` on the
-// session cookie yet was served over HTTP, so login "succeeded" but the
-// browser never stored the cookie and every following request came back
-// 401 Unauthorized. Default to false; opt in explicitly via COOKIE_SECURE
-// once the app is actually served over HTTPS (see README).
-function isCookieSecure(): boolean {
-  return process.env.COOKIE_SECURE === 'true';
-}
+import { clearSessionCookie, setSessionCookie } from './session-cookie';
 
 @ApiTags('auth')
 @Controller('v1/auth')
@@ -60,7 +46,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { token, user } = await this.authService.register(body as never);
-    this.setSessionCookie(res, token);
+    setSessionCookie(res, token);
     return { user };
   }
 
@@ -74,7 +60,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { token, user } = await this.authService.login(body as never);
-    this.setSessionCookie(res, token);
+    setSessionCookie(res, token);
     return { user };
   }
 
@@ -83,7 +69,7 @@ export class AuthController {
   @Post('demo-login')
   async demoLogin(@Res({ passthrough: true }) res: Response) {
     const { token, user } = await this.authService.demoLogin();
-    this.setSessionCookie(res, token);
+    setSessionCookie(res, token);
     return { user };
   }
 
@@ -101,7 +87,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { token, user } = await this.authService.pinLogin(body as never);
-    this.setSessionCookie(res, token);
+    setSessionCookie(res, token);
     return { user };
   }
 
@@ -118,21 +104,13 @@ export class AuthController {
       user.id,
       String(body?.password ?? ''),
     );
-    res.clearCookie(SESSION_COOKIE, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-    });
+    clearSessionCookie(res);
     return { ok: true };
   }
 
   @Post('logout')
   logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(SESSION_COOKIE, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-    });
+    clearSessionCookie(res);
     return { ok: true };
   }
 
@@ -194,14 +172,5 @@ export class AuthController {
   @Get('setup-status')
   async setupStatus() {
     return this.authService.signupState();
-  }
-
-  private setSessionCookie(res: Response, token: string) {
-    res.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-      maxAge: COOKIE_MAX_AGE_MS,
-    });
   }
 }
