@@ -12,6 +12,7 @@ import { BtPrinterDialog } from "@/components/native/bt-printer-dialog";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { canOpen, firstAllowedHref } from "@/lib/route-access";
 import { ApiError, setUnauthorizedHandler } from "@/lib/api";
+import { markSessionLost } from "@/lib/session-lost";
 import { Button } from "@/components/ui/button";
 import { StaffLocaleProvider } from "@/lib/i18n/staff-provider";
 import { useI18n } from "@/lib/i18n/context";
@@ -48,25 +49,33 @@ function StaffDashboard({ children }: { children: React.ReactNode }) {
   // must not: /login cannot load without the server, so the phone would land on a
   // browser error page and lose its place.
   const sessionEnded = isError && error instanceof ApiError && (error.status === 401 || error.status === 403);
+  // The kitchen display is the one screen nobody is standing at. Sending it to
+  // the login form makes it silently useless; it says "signed out, you are
+  // blind" in place instead, and one tap brings it back.
+  const isKitchenDisplay = (pathname ?? "").startsWith("/kds");
   const permissions = data?.user.permissions;
   const allowed = !permissions || canOpen(pathname ?? "", permissions, NAV_ITEMS);
   const fallback = permissions ? firstAllowedHref(permissions, NAV_ITEMS) : undefined;
 
   useEffect(() => {
-    if (!isLoading && sessionEnded) {
+    if (!isLoading && sessionEnded && !isKitchenDisplay) {
       router.replace("/login");
     }
-  }, [isLoading, sessionEnded, router]);
+  }, [isLoading, sessionEnded, isKitchenDisplay, router]);
 
   // Any authenticated query getting 401 means the session ended. Clear the
   // cached identity too, or the shell would keep claiming we are signed in.
   useEffect(() => {
     setUnauthorizedHandler(() => {
       queryClient.removeQueries();
+      if (isKitchenDisplay) {
+        markSessionLost();
+        return;
+      }
       router.replace("/login");
     });
     return () => setUnauthorizedHandler(null);
-  }, [queryClient, router]);
+  }, [queryClient, router, isKitchenDisplay]);
 
   // Direct URL to a page the role may not use (e.g. a waiter opening /dashboard
   // after login): send them to their first permitted screen.
