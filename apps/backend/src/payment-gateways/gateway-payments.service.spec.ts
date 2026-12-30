@@ -6,9 +6,11 @@ import {
 
 const fake = {
   key: 'fake',
+  name: 'FakePay',
   fetchStatus: jest.fn(),
   fetchRefundStatus: jest.fn(),
   verifyWebhook: jest.fn(),
+  cancelPayment: jest.fn(async () => 'CANCELLED' as const),
   fields: [],
 };
 jest.mock('./adapters/registry', () => ({
@@ -45,9 +47,15 @@ function setup(over: Partial<Row> = {}) {
       findUnique: jest.fn(async () => pay),
       findUniqueOrThrow: jest.fn(async () => pay),
       update: jest.fn(async ({ data }: Row) => Object.assign(pay, data)),
+      findMany: jest.fn(async () => []),
       updateMany: jest.fn(async ({ where, data }: Row) => {
+        const wants = Array.isArray(where.status?.in)
+          ? where.status.in
+          : where.status
+            ? [where.status]
+            : null;
         const ok =
-          pay.appliedAt === null && where.status.in.includes(pay.status);
+          pay.appliedAt === null && (!wants || wants.includes(pay.status));
         if (ok) Object.assign(pay, data);
         return { count: ok ? 1 : 0 };
       }),
@@ -396,6 +404,80 @@ describe('releasing a held table order', () => {
     expect(error).toHaveBeenCalledWith(
       'Could not release order o1 after payment: kitchen unavailable',
     );
+  });
+});
+
+describe('the payment window', () => {
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+
+  it('never settles a payment the provider took after the window closed', async () => {
+    const { svc, orders, pay } = setup({ createdAt: minutesAgo(30) });
+    fake.fetchStatus.mockResolvedValue(
+      paid({ paidAt: minutesAgo(5).toISOString() }),
+    );
+    await svc.refresh('gp1');
+    expect(orders.checkout).not.toHaveBeenCalled();
+    expect(pay.status).toBe('NEEDS_REVIEW');
+    expect(pay.note).toMatch(/paid after this payment link had closed/);
+  });
+
+  it('still settles an in-time payment whose webhook arrived after the sweep closed the link', async () => {
+    const { svc, orders, pay } = setup({
+      status: 'EXPIRED',
+      createdAt: minutesAgo(30),
+    });
+    fake.fetchStatus.mockResolvedValue(
+      paid({ paidAt: minutesAgo(25).toISOString() }),
+    );
+    await svc.refresh('gp1');
+    expect(orders.checkout).toHaveBeenCalledTimes(1);
+    expect(pay.status).toBe('SUCCEEDED');
+  });
+
+  it('closes an unpaid attempt at the provider once the window is over', async () => {
+    const { svc, pay } = setup({ createdAt: minutesAgo(30) });
+    fake.fetchStatus.mockResolvedValue({
+      state: 'PENDING',
+      paidMinor: 0,
+      requestedMinor: 12345,
+      currency: 'INR',
+      reference: 'gp1',
+      providerPaymentId: null,
+    });
+    await svc.refresh('gp1');
+    expect(fake.cancelPayment).toHaveBeenCalledTimes(1);
+    expect(pay.status).toBe('EXPIRED');
+    expect(pay.note).toMatch(/The payment window closed/);
+  });
+
+  it('leaves the attempt payable-looking when the provider will not confirm the close', async () => {
+    const { svc, pay } = setup({ createdAt: minutesAgo(30) });
+    fake.cancelPayment.mockRejectedValueOnce(new Error('provider down'));
+    fake.fetchStatus.mockResolvedValue({
+      state: 'PENDING',
+      paidMinor: 0,
+      requestedMinor: 12345,
+      currency: 'INR',
+      reference: 'gp1',
+      providerPaymentId: null,
+    });
+    await svc.refresh('gp1');
+    expect(pay.status).toBe('CREATED');
+  });
+
+  it('leaves a fresh attempt alone', async () => {
+    const { svc, pay } = setup();
+    fake.fetchStatus.mockResolvedValue({
+      state: 'PENDING',
+      paidMinor: 0,
+      requestedMinor: 12345,
+      currency: 'INR',
+      reference: 'gp1',
+      providerPaymentId: null,
+    });
+    await svc.refresh('gp1');
+    expect(fake.cancelPayment).not.toHaveBeenCalled();
+    expect(pay.status).toBe('CREATED');
   });
 });
 

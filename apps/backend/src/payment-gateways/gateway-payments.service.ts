@@ -5,12 +5,14 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   Prisma,
   type GatewayPayment,
   type GatewayPaymentStatus,
   type GatewayRefund,
   type Order,
+  type PaymentGatewayConnection,
 } from '@prisma/client';
 import { round2 } from '../modules/orders/pricing';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,6 +21,7 @@ import { WebPushService } from '../push/web-push.service';
 import {
   GatewayError,
   type GatewayModeKey,
+  type PaymentGatewayAdapter,
   type RemoteStatus,
   type VerifiedWebhook,
 } from './adapters/adapter';
@@ -27,9 +30,13 @@ import { fromMinor, toMinor } from './money';
 import type { RefundDto } from '@nodedr-restaurant/types';
 import { PaymentGatewaysService } from './payment-gateways.service';
 
-// A link already made for this exact bill is reused for this long, so a
-// double-tap or a second cashier never creates a second chargeable link.
-const REUSE_WINDOW_MS = 30 * 60_000;
+// How long a customer has to finish paying. A link already made for this exact
+// bill is reused while it is still inside its window, so a double-tap or a
+// second cashier never creates a second chargeable link. When the window ends
+// the link is closed, and a payment that arrives afterwards never settles the
+// order: a timeout means no payment. A gateway can ask for a longer window
+// through its adapter (Stripe will not accept a session under 30 minutes).
+const DEFAULT_PAYMENT_WINDOW_MS = 20 * 60_000;
 // The public return page may be refreshed; never hit the provider more than once in this window per payment.
 const MIN_REFRESH_GAP_MS = 2_000;
 // A claim younger than this is assumed to still have a live checkout owner.
@@ -54,6 +61,9 @@ export class GatewayPaymentsService {
   // and both hit the provider. The first caller owns processing; the rest
   // await it and are told it was a duplicate.
   private readonly inFlightWebhooks = new Map<string, Promise<void>>();
+  // One sweep at a time: the cron fires on every instance and each pass makes
+  // provider calls.
+  private sweeping = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -126,6 +136,8 @@ export class GatewayPaymentsService {
       );
     }
 
+    // Every attempt gets the adapter's window; reuse is only allowed inside it.
+    const window = this.windowMs(adapter);
     const { row, orderNumber } = await this.prisma.$transaction(async (tx) => {
       // Reserve the attempt while the order is still open. Deletion takes
       // this same lock and must see the CREATED row before it can proceed.
@@ -154,7 +166,7 @@ export class GatewayPaymentsService {
           amountMinor,
           currency,
           checkoutUrl: { not: null },
-          createdAt: { gt: new Date(Date.now() - REUSE_WINDOW_MS) },
+          createdAt: { gt: new Date(Date.now() - window) },
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -192,6 +204,16 @@ export class GatewayPaymentsService {
         where: { id: row.id },
         data: { providerRef: r.providerRef, checkoutUrl: r.checkoutUrl },
       });
+      // One payable link per order. The attempt this replaces is closed at the
+      // provider now, so a customer holding the older page cannot pay twice.
+      // Isolated: the new link is good even if the old one cannot be closed.
+      try {
+        await this.closeOtherAttempts(saved, connection, adapter);
+      } catch (e) {
+        this.logger.warn(
+          `Could not close the older payment links for ${saved.orderId}: ${(e as Error).message}`,
+        );
+      }
       return this.present(saved);
     } catch (e) {
       const msg =
@@ -227,9 +249,14 @@ export class GatewayPaymentsService {
       },
     });
     if (!p) throw new NotFoundException('Payment not found');
+    // An EXPIRED attempt is still re-checked: a payment can land on a link
+    // that closed a moment earlier, and that must be seen and flagged, never
+    // silently ignored.
     if (
       !p.providerRef ||
-      (p.status !== 'CREATED' && p.status !== 'NEEDS_REVIEW')
+      (p.status !== 'CREATED' &&
+        p.status !== 'NEEDS_REVIEW' &&
+        p.status !== 'EXPIRED')
     ) {
       return this.present(p);
     }
@@ -271,10 +298,42 @@ export class GatewayPaymentsService {
 
     if (remote.state === 'EXPIRED') {
       return this.present(
-        await this.updateUnclaimed(p.id, ['CREATED'], { status: 'EXPIRED' }),
+        await this.updateUnclaimed(p.id, ['CREATED'], {
+          status: 'EXPIRED',
+          note: `The ${adapter.name} checkout expired before the customer paid. Nothing was charged.`,
+        }),
       );
     }
-    if (remote.state !== 'PAID') return this.present(p);
+    if (remote.state !== 'PAID') {
+      // The provider still has it open, but our window is over: close it there
+      // so the customer can no longer pay it at all.
+      if (p.status === 'CREATED' && this.isPastWindow(p, adapter)) {
+        await this.closeAttempt(p, adapter, conn, this.closedNote(adapter));
+        return this.present(
+          await this.prisma.gatewayPayment.findUniqueOrThrow({
+            where: { id: p.id },
+          }),
+        );
+      }
+      return this.present(p);
+    }
+
+    // Paid, but did the money arrive inside the window? A payment taken after
+    // the window closed is not a payment for this order: it never settles, and
+    // a person has to send it back.
+    if (this.isLatePayment(p, adapter, remote)) {
+      return this.present(
+        await this.updateUnclaimed(
+          p.id,
+          ['CREATED', 'NEEDS_REVIEW', 'EXPIRED'],
+          {
+            status: 'NEEDS_REVIEW',
+            providerPaymentId: remote.providerPaymentId ?? p.providerPaymentId,
+            note: `The customer paid after this payment link had closed, so the order was left unpaid. The money was taken: refund it here or in the ${adapter.name} dashboard.`,
+          },
+        ),
+      );
+    }
 
     // Paid: it must be exactly what we asked for, in the currency we asked for.
     const mismatch =
@@ -283,11 +342,15 @@ export class GatewayPaymentsService {
       (remote.reference != null && remote.reference !== p.id);
     if (mismatch) {
       return this.present(
-        await this.updateUnclaimed(p.id, ['CREATED', 'NEEDS_REVIEW'], {
-          status: 'NEEDS_REVIEW',
-          providerPaymentId: remote.providerPaymentId ?? p.providerPaymentId,
-          note: 'The provider reports an amount, currency or reference different from what was requested. Check it in the provider dashboard.',
-        }),
+        await this.updateUnclaimed(
+          p.id,
+          ['CREATED', 'NEEDS_REVIEW', 'EXPIRED'],
+          {
+            status: 'NEEDS_REVIEW',
+            providerPaymentId: remote.providerPaymentId ?? p.providerPaymentId,
+            note: 'The provider reports an amount, currency or reference different from what was requested. Check it in the provider dashboard.',
+          },
+        ),
       );
     }
     return this.present(await this.apply(p, remote.providerPaymentId ?? null));
@@ -312,7 +375,7 @@ export class GatewayPaymentsService {
     if (p.mode === 'TEST') {
       // A test payment proves the wiring but moved no money, so it must not
       // mark a real order as paid.
-      return this.updateUnclaimed(p.id, ['CREATED', 'NEEDS_REVIEW'], {
+      return this.updateUnclaimed(p.id, ['CREATED', 'NEEDS_REVIEW', 'EXPIRED'], {
         status: 'SUCCEEDED',
         providerPaymentId,
         note: 'Test payment: no real money moved and the order was left unpaid.',
@@ -323,7 +386,11 @@ export class GatewayPaymentsService {
       where: {
         id: p.id,
         appliedAt: null,
-        status: { in: ['CREATED', 'NEEDS_REVIEW'] },
+        // EXPIRED is included because a payment the provider proves landed
+        // inside the window still settles, even if the sweep closed the link
+        // before the webhook arrived. A late payment never reaches this point:
+        // refresh() flags it first.
+        status: { in: ['CREATED', 'NEEDS_REVIEW', 'EXPIRED'] },
       },
       data: { appliedAt: new Date(), providerPaymentId },
     });
@@ -457,6 +524,149 @@ export class GatewayPaymentsService {
           ),
         },
       });
+    }
+  }
+
+  // ----- the payment window ------------------------------------------------------
+
+  /** How long this gateway's checkouts stay payable. */
+  private windowMs(adapter?: PaymentGatewayAdapter | null) {
+    return adapter?.windowMs ?? DEFAULT_PAYMENT_WINDOW_MS;
+  }
+
+  /** The instant this attempt stops being payable: its creation plus the window. */
+  private windowEnd(
+    p: { createdAt: Date },
+    adapter?: PaymentGatewayAdapter | null,
+  ) {
+    return new Date(p.createdAt.getTime() + this.windowMs(adapter));
+  }
+
+  private isPastWindow(
+    p: { createdAt: Date },
+    adapter?: PaymentGatewayAdapter | null,
+    now = Date.now(),
+  ) {
+    return now >= this.windowEnd(p, adapter).getTime();
+  }
+
+  /**
+   * True only when the provider itself says the money was taken after the
+   * window ended. Without that timestamp the one proof left is a link this app
+   * already closed, because otherwise a slow webhook on a gateway that does
+   * not report the time would refuse a genuine, in-time payment.
+   */
+  private isLatePayment(
+    p: GatewayPayment,
+    adapter?: PaymentGatewayAdapter | null,
+    remote?: RemoteStatus,
+  ) {
+    const end = this.windowEnd(p, adapter).getTime();
+    const paidAt = remote?.paidAt ? Date.parse(remote.paidAt) : NaN;
+    if (Number.isFinite(paidAt)) return paidAt > end;
+    return p.status === 'EXPIRED' && Date.now() > end;
+  }
+
+  private closedNote(adapter: PaymentGatewayAdapter) {
+    return adapter.cancelPayment
+      ? `The payment window closed before the customer paid. The link was cancelled at ${adapter.name}, so it can no longer be paid.`
+      : `The payment window closed before the customer paid. ${adapter.name} cannot be told to cancel a link from here, so it may still be payable there; a payment that arrives now is flagged for review instead of settling the order.`;
+  }
+
+  /**
+   * Ends one attempt that can no longer be paid: cancel it at the provider
+   * when that gateway allows it, then mark it EXPIRED here. No order and no
+   * money are touched.
+   */
+  private async closeAttempt(
+    p: Pick<GatewayPayment, 'id' | 'restaurantId' | 'providerRef' | 'mode'>,
+    adapter: PaymentGatewayAdapter,
+    conn: PaymentGatewayConnection,
+    note: string,
+  ) {
+    if (p.providerRef && adapter.cancelPayment) {
+      try {
+        await adapter.cancelPayment(
+          this.gateways.context(p.restaurantId, conn, p.mode),
+          p.providerRef,
+        );
+      } catch (e) {
+        // An ambiguous answer means the link may still be payable, so it stays
+        // CREATED and the next sweep tries again. Never pretend it is dead.
+        this.logger.warn(
+          `Could not close payment ${p.id} at ${adapter.name}: ${(e as Error).message}`,
+        );
+        return false;
+      }
+    }
+    await this.prisma.gatewayPayment.updateMany({
+      where: { id: p.id, status: 'CREATED', appliedAt: null },
+      data: { status: 'EXPIRED', note },
+    });
+    return true;
+  }
+
+  /** Closes every other unpaid attempt on the order, so only one link can be paid. */
+  private async closeOtherAttempts(
+    p: GatewayPayment,
+    conn: PaymentGatewayConnection,
+    adapter: PaymentGatewayAdapter,
+  ) {
+    const others = await this.prisma.gatewayPayment.findMany({
+      where: {
+        orderId: p.orderId,
+        status: 'CREATED',
+        appliedAt: null,
+        id: { not: p.id },
+      },
+      select: { id: true, restaurantId: true, providerRef: true, mode: true },
+    });
+    for (const o of others) {
+      await this.closeAttempt(
+        o,
+        adapter,
+        conn,
+        'A newer payment link replaced this one, so it can no longer be paid.',
+      );
+    }
+  }
+
+  /**
+   * Closes attempts whose window has run out. This is what makes a timeout
+   * trustworthy: it is not the customer's browser saying so, it is the link
+   * being cancelled at the provider. Runs every minute, bounded and safe to
+   * repeat, on every instance (the conditional writes make a double run a
+   * no-op).
+   */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async closeExpiredAttempts() {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      const rows = await this.prisma.gatewayPayment.findMany({
+        where: {
+          status: 'CREATED',
+          appliedAt: null,
+          providerRef: { not: null },
+          createdAt: { lt: new Date(Date.now() - DEFAULT_PAYMENT_WINDOW_MS) },
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+        select: { id: true },
+      });
+      for (const r of rows) {
+        // refresh() asks the provider first, so a payment that did land inside
+        // the window still settles (or is flagged) before anything is closed.
+        await this.refresh(r.id).catch((e: Error) => {
+          this.logger.warn(
+            `Could not close expired payment ${r.id}: ${e.message}`,
+          );
+        });
+      }
+    } catch (e) {
+      this.logger.warn(`Payment window sweep failed: ${(e as Error).message}`);
+    } finally {
+      this.sweeping = false;
     }
   }
 
