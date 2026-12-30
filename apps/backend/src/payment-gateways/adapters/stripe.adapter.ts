@@ -20,6 +20,10 @@ import { hmacHex, safeEqual } from './signature';
 //   https://docs.stripe.com/webhooks#verify-manually
 const API = 'https://api.stripe.com';
 const TOLERANCE_SECONDS = 300;
+// Stripe refuses a session that expires in under 30 minutes, so the window is
+// 31 to leave room for clock skew. After it the session is expired here and a
+// customer can no longer complete it.
+const WINDOW_MS = 31 * 60_000;
 
 const form = (pairs: [string, string][]) =>
   pairs
@@ -47,6 +51,7 @@ export const stripeAdapter: PaymentGatewayAdapter = {
   name: 'Stripe',
   docsUrl: 'https://docs.stripe.com/payments/checkout',
   integration: 'Stripe-hosted Checkout page',
+  windowMs: WINDOW_MS,
   limitations: [
     'Refunds go back to the original card through the Stripe API (Live payments only).',
     'Only successful, fully paid Checkout Sessions settle a bill.',
@@ -88,6 +93,8 @@ export const stripeAdapter: PaymentGatewayAdapter = {
   ): Promise<CreatePaymentResult> {
     const body = form([
       ['mode', 'payment'],
+      // The session dies at the end of the window even if nothing here runs.
+      ['expires_at', String(Math.floor((Date.now() + WINDOW_MS) / 1000))],
       ['success_url', i.returnUrl],
       ['cancel_url', i.returnUrl],
       ['client_reference_id', i.reference],
@@ -114,6 +121,20 @@ export const stripeAdapter: PaymentGatewayAdapter = {
     if (!r.id || !r.url)
       throw new GatewayError('Stripe returned no checkout URL');
     return { providerRef: r.id, checkoutUrl: r.url };
+  },
+
+  async cancelPayment(ctx, providerRef) {
+    try {
+      await gatewayFetch(
+        `${API}/v1/checkout/sessions/${encodeURIComponent(providerRef)}/expire`,
+        { method: 'POST', headers: auth(ctx) },
+      );
+      return 'CANCELLED';
+    } catch (e) {
+      // Stripe answers 400 when the session is already complete or expired.
+      if (e instanceof GatewayError && e.status === 400) return 'ALREADY_CLOSED';
+      throw e;
+    }
   },
 
   async fetchStatus(ctx, providerRef): Promise<RemoteStatus> {

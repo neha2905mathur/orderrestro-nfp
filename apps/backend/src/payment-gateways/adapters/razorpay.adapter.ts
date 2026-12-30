@@ -21,6 +21,10 @@ import { hmacHex, safeEqual } from './signature';
 // The same host serves test and live; the key id (rzp_test_ / rzp_live_)
 // decides which, which is why the key is checked against the chosen mode.
 const API = 'https://api.razorpay.com';
+// Razorpay refuses an expire_by less than 15 minutes ahead, so 20 minutes is
+// the shortest window that also leaves room for clock skew. A link that is not
+// paid inside it is cancelled, and a cancelled link cannot be paid at all.
+const WINDOW_MS = 20 * 60_000;
 
 const auth = (c: GatewayContext) =>
   basicAuth(c.credentials.keyId, c.credentials.keySecret);
@@ -32,6 +36,9 @@ interface RzpLink {
   amount_paid: number;
   currency: string;
   reference_id?: string | null;
+  /** Unix seconds. Set on the link once it is paid. */
+  paid_at?: number | null;
+  cancelled_at?: number | null;
   payments?: { payment_id?: string; status?: string; amount?: number }[] | null;
 }
 
@@ -41,6 +48,7 @@ export const razorpayAdapter: PaymentGatewayAdapter = {
   docsUrl:
     'https://razorpay.com/docs/api/payments/payment-links/create-standard',
   integration: 'Razorpay-hosted Payment Link (UPI, cards, netbanking, wallets)',
+  windowMs: WINDOW_MS,
   limitations: [
     'Refunds go back to the original payment method through the Razorpay API (Live payments only). Razorpay has no idempotency key, so a refund request is never retried automatically.',
     'Partial payments are disabled on the links this app creates.',
@@ -102,6 +110,9 @@ export const razorpayAdapter: PaymentGatewayAdapter = {
           accept_partial: false,
           // Max 40 chars and unique per link; our ids are 25.
           reference_id: i.reference,
+          // The link dies at the end of the window even if nothing here runs:
+          // Razorpay itself refuses the payment after this instant.
+          expire_by: Math.floor((Date.now() + WINDOW_MS) / 1000),
           description: i.description.slice(0, 2000),
           callback_url: i.returnUrl,
           callback_method: 'get',
@@ -143,7 +154,34 @@ export const razorpayAdapter: PaymentGatewayAdapter = {
               ?.payment_id ??
             null)
           : null,
+      // Razorpay's own record of when the money was taken. This is what proves
+      // whether a payment made it inside the window or arrived after it.
+      paidAt:
+        state === 'PAID' && l.paid_at
+          ? new Date(l.paid_at * 1000).toISOString()
+          : null,
     };
+  },
+
+  async cancelPayment(ctx, providerRef) {
+    try {
+      await gatewayFetch<{ status?: string }>(
+        `${API}/v1/payment_links/${encodeURIComponent(providerRef)}/cancel`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: auth(ctx),
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+      return 'CANCELLED';
+    } catch (e) {
+      // 400 is Razorpay's answer for a link that is paid, partially paid,
+      // expired or already cancelled: it is finished, nothing to close.
+      if (e instanceof GatewayError && e.status === 400) return 'ALREADY_CLOSED';
+      throw e;
+    }
   },
 
   async refund(ctx, i: RefundInput): Promise<RefundResult> {

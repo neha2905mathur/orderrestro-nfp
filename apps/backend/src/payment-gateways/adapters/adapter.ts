@@ -51,6 +51,12 @@ export interface RemoteStatus {
   /** Our reference as the provider stored it, when it echoes one. */
   reference?: string | null;
   providerPaymentId?: string | null;
+  /**
+   * When the provider says the money was actually taken (ISO 8601), for the
+   * gateways that report it. Null or absent = the provider does not say, so a
+   * late payment can only be proven once the link itself was closed.
+   */
+  paidAt?: string | null;
 }
 
 export interface VerifiedWebhook {
@@ -103,6 +109,25 @@ export interface PaymentGatewayAdapter {
   readonly requiresCustomerPhone?: boolean;
   /** Honest list of what is not implemented. */
   readonly limitations: string[];
+  /**
+   * How long a checkout this adapter creates stays payable. Every attempt gets
+   * this long and no longer: the link is closed at the provider when the
+   * window ends, and a payment that still arrives afterwards never settles an
+   * order. Omit for the app default (20 minutes).
+   */
+  readonly windowMs?: number;
+  /**
+   * Ends a checkout at the provider so the customer can no longer pay it.
+   * Absent = this gateway cannot be told, and the app can only stop trusting
+   * the link on its own side. `ALREADY_CLOSED` means the provider had already
+   * finished with it (paid, expired or cancelled), so there is nothing to do.
+   * Must throw on an ambiguous answer (timeout, 5xx): the link may still be
+   * payable and the next sweep must try again.
+   */
+  cancelPayment?(
+    ctx: GatewayContext,
+    providerRef: string,
+  ): Promise<'CANCELLED' | 'ALREADY_CLOSED'>;
   /**
    * Refund against a captured payment. Absent = this adapter cannot refund and
    * the UI says so. Must throw GatewayError on a definite rejection; a thrown
