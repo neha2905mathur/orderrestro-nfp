@@ -37,6 +37,9 @@ import { PaymentGatewaysService } from './payment-gateways.service';
 // order: a timeout means no payment. A gateway can ask for a longer window
 // through its adapter (Stripe will not accept a session under 30 minutes).
 const DEFAULT_PAYMENT_WINDOW_MS = 20 * 60_000;
+// Written on a payment that settled even though its link had already closed.
+const LATE_NOTE =
+  'Paid after the payment window had closed. Razorpay had already captured the money, so the order was settled instead of refused. Check the order was still wanted.';
 // The public return page may be refreshed; never hit the provider more than once in this window per payment.
 const MIN_REFRESH_GAP_MS = 2_000;
 // A claim younger than this is assumed to still have a live checkout owner.
@@ -318,23 +321,6 @@ export class GatewayPaymentsService {
       return this.present(p);
     }
 
-    // Paid, but did the money arrive inside the window? A payment taken after
-    // the window closed is not a payment for this order: it never settles, and
-    // a person has to send it back.
-    if (this.isLatePayment(p, adapter, remote)) {
-      return this.present(
-        await this.updateUnclaimed(
-          p.id,
-          ['CREATED', 'NEEDS_REVIEW', 'EXPIRED'],
-          {
-            status: 'NEEDS_REVIEW',
-            providerPaymentId: remote.providerPaymentId ?? p.providerPaymentId,
-            note: `The customer paid after this payment link had closed, so the order was left unpaid. The money was taken: refund it here or in the ${adapter.name} dashboard.`,
-          },
-        ),
-      );
-    }
-
     // Paid: it must be exactly what we asked for, in the currency we asked for.
     const mismatch =
       remote.currency !== p.currency ||
@@ -353,7 +339,17 @@ export class GatewayPaymentsService {
         ),
       );
     }
-    return this.present(await this.apply(p, remote.providerPaymentId ?? null));
+    // A captured payment always settles, even one that arrived after the link
+    // closed. Razorpay does not refund a captured payment on its own, so
+    // refusing it here would take the customer's money for an order nobody
+    // accepted. The row records that it came in late so the counter can see it.
+    return this.present(
+      await this.apply(
+        p,
+        remote.providerPaymentId ?? null,
+        this.isLatePayment(p, adapter, remote),
+      ),
+    );
   }
 
   // A provider call runs outside the database. A slower poll or webhook must
@@ -371,7 +367,11 @@ export class GatewayPaymentsService {
   }
 
   /** Settles the order once, however many times this is reached. */
-  private async apply(p: GatewayPayment, providerPaymentId: string | null) {
+  private async apply(
+    p: GatewayPayment,
+    providerPaymentId: string | null,
+    late = false,
+  ) {
     if (p.mode === 'TEST') {
       // A test payment proves the wiring but moved no money, so it must not
       // mark a real order as paid.
@@ -422,7 +422,7 @@ export class GatewayPaymentsService {
           }
           return this.prisma.gatewayPayment.update({
             where: { id: current.id },
-            data: { status: 'SUCCEEDED', note: null },
+            data: { status: 'SUCCEEDED', note: late ? LATE_NOTE : null },
           });
         }
         // A second confirmation can arrive while the claim owner is still in
@@ -493,8 +493,10 @@ export class GatewayPaymentsService {
           select: { orderNumber: true },
         });
         this.webPush.sendToRestaurant(p.restaurantId, {
-          title: `Payment received \u20b9${booked}`,
-          body: `${settled?.orderNumber ? `Order ${settled.orderNumber}` : 'Table order'} \u00b7 ${p.provider.toUpperCase()} online`,
+          title: late
+            ? `Payment after the link closed \u20b9${booked}`
+            : `Payment received \u20b9${booked}`,
+          body: `${settled?.orderNumber ? `Order ${settled.orderNumber}` : 'Table order'} \u00b7 ${p.provider.toUpperCase()} online${late ? ' \u00b7 paid after the window, order accepted' : ''}`,
           path: '/orders',
           tag: `paid-${p.id}`,
         });
@@ -505,7 +507,7 @@ export class GatewayPaymentsService {
       }
       return await this.prisma.gatewayPayment.update({
         where: { id: p.id },
-        data: { status: 'SUCCEEDED', note: null },
+        data: { status: 'SUCCEEDED', note: late ? LATE_NOTE : null },
       });
     } catch (e) {
       // Money was taken but the bill would not accept it (changed, cancelled,
@@ -553,8 +555,8 @@ export class GatewayPaymentsService {
   /**
    * True only when the provider itself says the money was taken after the
    * window ended. Without that timestamp the one proof left is a link this app
-   * already closed, because otherwise a slow webhook on a gateway that does
-   * not report the time would refuse a genuine, in-time payment.
+   * already closed. It only decides how the payment is recorded, never whether
+   * it settles: a captured payment is never refused.
    */
   private isLatePayment(
     p: GatewayPayment,

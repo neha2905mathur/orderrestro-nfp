@@ -410,15 +410,27 @@ describe('releasing a held table order', () => {
 describe('the payment window', () => {
   const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
 
-  it('never settles a payment the provider took after the window closed', async () => {
+  it('settles a payment captured after the window, and says it came in late', async () => {
+    // Razorpay does not refund a captured payment by itself, so refusing one
+    // here would charge the customer for an order nobody accepted.
     const { svc, orders, pay } = setup({ createdAt: minutesAgo(30) });
     fake.fetchStatus.mockResolvedValue(
       paid({ paidAt: minutesAgo(5).toISOString() }),
     );
     await svc.refresh('gp1');
-    expect(orders.checkout).not.toHaveBeenCalled();
-    expect(pay.status).toBe('NEEDS_REVIEW');
-    expect(pay.note).toMatch(/paid after this payment link had closed/);
+    expect(orders.checkout).toHaveBeenCalledTimes(1);
+    expect(pay.status).toBe('SUCCEEDED');
+    expect(pay.note).toMatch(/Paid after the payment window had closed/);
+  });
+
+  it('records an in-time payment with no late note', async () => {
+    const { svc, pay } = setup({ createdAt: minutesAgo(5) });
+    fake.fetchStatus.mockResolvedValue(
+      paid({ paidAt: minutesAgo(4).toISOString() }),
+    );
+    await svc.refresh('gp1');
+    expect(pay.status).toBe('SUCCEEDED');
+    expect(pay.note).toBeNull();
   });
 
   it('still settles an in-time payment whose webhook arrived after the sweep closed the link', async () => {
