@@ -42,6 +42,11 @@ import {
   toEffectiveInclusiveUnitPrice,
 } from './pricing';
 import { joinOrderNotes } from './order-notes';
+
+// Printed on the kitchen ticket when the money arrived after the payment link
+// had already closed, so nobody cooks an old order without knowing why.
+const LATE_PAYMENT_KOT_NOTE =
+  'LATE PAYMENT: the money arrived after the payment link closed - check with the counter before cooking';
 import {
   affordableLoyaltyPoints,
   computeBill,
@@ -915,7 +920,11 @@ export class OrdersService {
    * Table self-ordering with online payment: the order waited for the money. Once it is paid (or staff decide to
    * take it anyway) this sends it to the kitchen, exactly once. Returns false if there was nothing to release.
    */
-  async releaseHeldOrder(branchId: string, orderId: string): Promise<boolean> {
+  async releaseHeldOrder(
+    branchId: string,
+    orderId: string,
+    opts?: { latePayment?: boolean },
+  ): Promise<boolean> {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
       include: { items: true, table: true },
@@ -932,6 +941,15 @@ export class OrdersService {
         data: { heldForPayment: false },
       });
       if (flipped.count === 0) return false;
+      // A payment that landed after its link had closed starts this order late.
+      // The kitchen has to see that on the ticket it prints, not wonder why an
+      // old order appeared out of nowhere.
+      if (opts?.latePayment) {
+        await tx.order.update({
+          where: { id: orderId },
+          data: { notes: joinOrderNotes(order.notes, LATE_PAYMENT_KOT_NOTE) },
+        });
+      }
       await this.generateKots(tx, orderId, branchId, order.items);
       return true;
     });
@@ -946,8 +964,12 @@ export class OrdersService {
       // reads on a locked phone with the kitchen screen across the room.
       await this.notifications.notifyByPermission(branchId, 'kds.manage', {
         type: 'order.new',
-        title: 'New paid order - send to kitchen',
-        body: `Order ${order.orderNumber} - ${this.kitchenLine(order)}`,
+        title: opts?.latePayment
+          ? 'Late payment - check before cooking'
+          : 'New paid order - send to kitchen',
+        body: opts?.latePayment
+          ? `Order ${order.orderNumber} - the money arrived after its payment link had closed. ${this.kitchenLine(order)}`
+          : `Order ${order.orderNumber} - ${this.kitchenLine(order)}`,
         entity: 'Order',
         entityId: orderId,
       });
@@ -961,7 +983,12 @@ export class OrdersService {
       action: 'order.released_to_kitchen',
       entity: 'Order',
       entityId: orderId,
-      metadata: { reason: 'payment confirmed or staff released' },
+      metadata: {
+        reason: opts?.latePayment
+          ? 'payment confirmed after the payment link had closed'
+          : 'payment confirmed or staff released',
+        latePayment: !!opts?.latePayment,
+      },
     });
     return true;
   }
