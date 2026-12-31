@@ -477,6 +477,65 @@ describe('the payment window', () => {
     expect(pay.status).toBe('CREATED');
   });
 
+  it('settles a capture found on a link this app already closed, and tells the kitchen it is late', async () => {
+    // The link closed 40 minutes ago (created 60 ago, 20-minute window) and the
+    // money was taken 20 minutes ago: captured after the close, so it settles
+    // AND reaches the kitchen marked as a late payment.
+    const { svc, orders, pay } = setup({
+      status: 'EXPIRED',
+      createdAt: minutesAgo(60),
+    });
+    fake.fetchStatus.mockResolvedValue(
+      paid({ paidAt: minutesAgo(20).toISOString() }),
+    );
+    await svc.refresh('gp1');
+    expect(orders.checkout).toHaveBeenCalledTimes(1);
+    expect(pay.status).toBe('SUCCEEDED');
+    // The order reaches the kitchen, but marked: nobody cooks a late order blind.
+    expect(orders.releaseHeldOrder).toHaveBeenCalledWith('b1', 'o1', {
+      latePayment: true,
+    });
+  });
+
+  it('re-checks closed attempts against the provider, so a late capture is never stranded', async () => {
+    const { svc, orders, prisma, pay } = setup({
+      status: 'EXPIRED',
+      createdAt: minutesAgo(60),
+    });
+    prisma.gatewayPayment.findMany.mockResolvedValue([{ id: 'gp1' }]);
+    fake.fetchStatus.mockResolvedValue(
+      paid({ paidAt: minutesAgo(50).toISOString() }),
+    );
+    await svc.reconcileClosedAttempts();
+    expect(prisma.gatewayPayment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'EXPIRED' }),
+      }),
+    );
+    expect(fake.fetchStatus).toHaveBeenCalledTimes(1);
+    expect(orders.checkout).toHaveBeenCalledTimes(1);
+    expect(pay.status).toBe('SUCCEEDED');
+  });
+
+  it('leaves a closed attempt closed while the provider has no payment on it', async () => {
+    const { svc, orders, prisma, pay } = setup({
+      status: 'EXPIRED',
+      createdAt: minutesAgo(60),
+    });
+    prisma.gatewayPayment.findMany.mockResolvedValue([{ id: 'gp1' }]);
+    fake.fetchStatus.mockResolvedValue({
+      state: 'EXPIRED',
+      paidMinor: 0,
+      requestedMinor: 12345,
+      currency: 'INR',
+      reference: 'gp1',
+      providerPaymentId: null,
+    });
+    await svc.reconcileClosedAttempts();
+    expect(orders.checkout).not.toHaveBeenCalled();
+    expect(pay.status).toBe('EXPIRED');
+  });
+
   it('leaves a fresh attempt alone', async () => {
     const { svc, pay } = setup();
     fake.fetchStatus.mockResolvedValue({

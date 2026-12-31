@@ -40,6 +40,14 @@ const DEFAULT_PAYMENT_WINDOW_MS = 20 * 60_000;
 // Written on a payment that settled even though its link had already closed.
 const LATE_NOTE =
   'Paid after the payment window had closed. Razorpay had already captured the money, so the order was settled instead of refused. Check the order was still wanted.';
+// A payment the customer started inside the window can reach the provider much
+// later (Razorpay's late authorisation takes up to three days). A closed
+// attempt therefore keeps being asked about for this long, so a capture that
+// lands after the close still settles its order instead of sitting in the
+// provider with no order behind it.
+const RECONCILE_AFTER_CLOSE_MS = 72 * 60 * 60_000;
+// How often each closed attempt is asked about again.
+const RECONCILE_EVERY_MS = 15 * 60_000;
 // The public return page may be refreshed; never hit the provider more than once in this window per payment.
 const MIN_REFRESH_GAP_MS = 2_000;
 // A claim younger than this is assumed to still have a live checkout owner.
@@ -67,6 +75,10 @@ export class GatewayPaymentsService {
   // One sweep at a time: the cron fires on every instance and each pass makes
   // provider calls.
   private sweeping = false;
+  private reconciling = false;
+  // When each closed attempt was last asked about, so a pass over many of them
+  // still keeps to RECONCILE_EVERY_MS per attempt.
+  private readonly lastReconcile = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -478,7 +490,15 @@ export class GatewayPaymentsService {
       // A table order that was waiting for this payment goes to the kitchen now, never before.
       // Isolated: a problem releasing the order must never turn a confirmed payment into "needs review".
       try {
-        await this.orders.releaseHeldOrder(p.branchId, p.orderId);
+        // A late payment still releases the order, but it says so: the ticket
+        // and the kitchen alert carry the late marker.
+        if (late) {
+          await this.orders.releaseHeldOrder(p.branchId, p.orderId, {
+            latePayment: true,
+          });
+        } else {
+          await this.orders.releaseHeldOrder(p.branchId, p.orderId);
+        }
       } catch (e) {
         this.logger.error(
           `Could not release order ${p.orderId} after payment: ${(e as Error).message}`,
@@ -669,6 +689,52 @@ export class GatewayPaymentsService {
       this.logger.warn(`Payment window sweep failed: ${(e as Error).message}`);
     } finally {
       this.sweeping = false;
+    }
+  }
+
+  /**
+   * Asks the provider about attempts this app already closed. A payment the
+   * customer started inside the window can be captured after the link was
+   * cancelled (late authorisation at the bank), and that must settle its order,
+   * never sit captured with nothing behind it. This is a backstop that depends
+   * on no webhook arriving and on no particular event being subscribed: it asks
+   * the provider about our own links.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async reconcileClosedAttempts() {
+    if (this.reconciling) return;
+    this.reconciling = true;
+    try {
+      const rows = await this.prisma.gatewayPayment.findMany({
+        where: {
+          status: 'EXPIRED',
+          providerRef: { not: null },
+          createdAt: { gt: new Date(Date.now() - RECONCILE_AFTER_CLOSE_MS) },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+        select: { id: true },
+      });
+      let checked = 0;
+      for (const r of rows) {
+        if (checked >= 20) break;
+        const last = this.lastReconcile.get(r.id) ?? 0;
+        if (Date.now() - last < RECONCILE_EVERY_MS) continue;
+        this.lastReconcile.set(r.id, Date.now());
+        checked += 1;
+        await this.refresh(r.id).catch((e: Error) => {
+          this.logger.warn(
+            `Could not reconcile closed payment ${r.id}: ${e.message}`,
+          );
+        });
+      }
+      if (this.lastReconcile.size > 5000) this.lastReconcile.clear();
+    } catch (e) {
+      this.logger.warn(
+        `Payment reconciliation failed: ${(e as Error).message}`,
+      );
+    } finally {
+      this.reconciling = false;
     }
   }
 
