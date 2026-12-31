@@ -670,7 +670,9 @@ export default function PublicMenuPage({
           {!status.order.paid && status.order.payIntent === "ONLINE" && (
             <div className="mt-3 flex flex-col gap-2">
               {(status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED") && (
-                <p role="alert" className="text-sm text-destructive">{t("order.chargeFailed")}</p>
+                <p role="alert" className="text-sm text-destructive">
+                  {status.order.lastPayment === "EXPIRED" ? t("order.paymentWindowClosed") : t("order.chargeFailed")}
+                </p>
               )}
               {status.order.lastPayment === "NEEDS_REVIEW" && (
                 <p role="alert" className="text-sm text-destructive">{t("order.chargeUnmatched")}</p>
