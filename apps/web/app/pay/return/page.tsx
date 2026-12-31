@@ -62,8 +62,14 @@ function Return() {
       ? test
         ? { Icon: FlaskConical, title: "Test payment received", body: "This was a test, so no real money moved." }
         : { Icon: CheckCircle2, title: "Thank you — payment received", body: "You can close this page. The restaurant has been told." }
-      : state === "FAILED" || state === "EXPIRED"
-        ? { Icon: XCircle, title: "This payment was not completed", body: "Please ask the restaurant for a new payment link." }
+      : state === "EXPIRED"
+        ? {
+            Icon: XCircle,
+            title: "The payment window closed",
+            body: "Nothing was charged. Ask the restaurant for a fresh payment link if you still want this order.",
+          }
+        : state === "FAILED"
+          ? { Icon: XCircle, title: "This payment was not completed", body: "Nothing was charged. Please ask the restaurant for a new payment link." }
         : state === "UNKNOWN" || !gp
           ? { Icon: XCircle, title: "We could not find this payment", body: "Please check with the restaurant." }
           : { Icon: Clock, title: "Confirming your payment…", body: "This can take a few seconds. Please keep this page open." };
