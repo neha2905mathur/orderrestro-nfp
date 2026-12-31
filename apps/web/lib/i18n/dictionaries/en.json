@@ -277,6 +277,7 @@
   "order.kitchen.READY": "Ready, please collect it.",
   "order.kitchen.SERVED": "Served. Enjoy!",
   "order.chargeFailed": "Your payment did not go through. You have not been charged for it.",
+  "order.paymentWindowClosed": "The payment window closed, so nothing was charged. Tap Pay now for a fresh link.",
   "order.chargeUnmatched": "We received a payment but could not match it to your order. Please ask the staff.",
   "order.retryPayment": "Try paying again",
   "order.payNow": "Pay now",
